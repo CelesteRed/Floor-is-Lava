@@ -78,11 +78,16 @@ public final class GameListener implements Listener {
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
-        Player killer = event.getEntity().getKiller();
-        if (killer != null && killer != event.getEntity()) {
+        Player deadPlayer = event.getEntity();
+        Player killer = deadPlayer.getKiller();
+        plugin.logGame("PlayerDeathEvent: player=" + deadPlayer.getName() + ", killer=" + (killer != null ? killer.getName() : "none"));
+        if (killer != null && killer != deadPlayer) {
+            plugin.logGame("  - Handling kill for: " + killer.getName());
             plugin.game().handleKill(killer);
         }
-        plugin.game().handleDeath(event.getEntity());
+        plugin.logGame("  - Handling death for: " + deadPlayer.getName());
+        plugin.game().handleDeath(deadPlayer);
+        plugin.logGame("PlayerDeathEvent complete");
     }
 
     @EventHandler

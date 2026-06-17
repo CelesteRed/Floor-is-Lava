@@ -404,36 +404,54 @@ public final class GameManager {
     }
 
     public void stopRound(boolean returnPlayersToLobby) {
+        plugin.logGame("=== STOP ROUND START === returnPlayersToLobby=" + returnPlayersToLobby);
+        plugin.logGame("Cancelling vote");
         cancelVote();
+        plugin.logGame("Cancelling arena search");
         arenaService.cancelSearch();
+        plugin.logGame("Stopping all tasks");
         stopTasks();
         World world = arenaService.mainWorld();
+        plugin.logGame("World: " + (world != null ? world.getName() : "null"));
         if (world != null) {
+            plugin.logGame("Restoring world state");
             restoreWorldState(world);
         }
+        plugin.logGame("Releasing force-loaded chunks");
         arenaService.releaseForceLoadedChunks(forceLoadedChunks);
+        plugin.logGame("Cleaning up round memory");
         cleanupRoundMemory();
         state = GameState.WAITING;
         if (returnPlayersToLobby) {
+            plugin.logGame("Calling finalLobbyCleanup");
             finalLobbyCleanup();
         }
-        plugin.logGame("Round stopped. returnPlayersToLobby=" + returnPlayersToLobby + ".");
+        plugin.logGame("=== STOP ROUND COMPLETE ===");
     }
 
     public void sendPlayerToLobby(Player player) {
+        plugin.logGame("sendPlayerToLobby() called for: " + player.getName());
         Location lobby = arenaService.lobbyLocation();
+        plugin.logGame("  - Lobby location: " + (lobby != null ? formatLocation(lobby) : "null"));
         if (lobby == null || !player.isOnline()) {
+            plugin.logGame("  - ABORT: lobby=" + (lobby != null) + ", online=" + player.isOnline());
             return;
         }
+        plugin.logGame("  - Loading lobby chunk");
         lobby.getChunk().load(true);
+        plugin.logGame("  - Current gamemode: " + player.getGameMode());
         if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
+            plugin.logGame("  - Setting gamemode to ADVENTURE");
             player.setGameMode(GameMode.ADVENTURE);
         }
+        plugin.logGame("  - Disabling flight");
         player.setAllowFlight(false);
         player.setFlying(false);
+        plugin.logGame("  - Clearing gamemode effects");
         clearGamemodeEffects(player);
+        plugin.logGame("  - Teleporting to: " + formatLocation(lobby));
         player.teleport(lobby);
-        plugin.logGame("Lobby teleport: player=" + player.getName()
+        plugin.logGame("Lobby teleport complete: player=" + player.getName()
                 + ", op=" + player.isOp()
                 + ", loc=" + formatLocation(lobby) + ".");
     }
@@ -462,12 +480,18 @@ public final class GameManager {
     }
 
     public void handleDeath(Player player) {
+        plugin.logGame("handleDeath() called for: " + player.getName());
+        plugin.logGame("  - Was in activePlayers: " + activePlayers.contains(player.getUniqueId()));
         if (!activePlayers.remove(player.getUniqueId())) {
+            plugin.logGame("  - Player was not in activePlayers, ignoring");
             return;
         }
+        plugin.logGame("  - Removed from activePlayers, adding to eliminatedPlayers");
         eliminatedPlayers.add(player.getUniqueId());
+        List<Player> alive = alivePlayers();
         plugin.logGame("Player eliminated: " + player.getName()
-                + ", aliveRemaining=" + alivePlayers().size() + ".");
+                + ", aliveRemaining=" + alive.size() + ".");
+        plugin.logGame("  - Scheduling checkWinCondition");
         Bukkit.getScheduler().runTask(plugin, this::checkWinCondition);
     }
 
@@ -974,8 +998,12 @@ public final class GameManager {
     }
 
     private void clearGamemodeEffects(Player player) {
+        plugin.logGame("clearGamemodeEffects() for: " + player.getName());
+        plugin.logGame("  - Resetting scale to 1.0");
         setScale(player, 1.0D);
+        plugin.logGame("  - Resetting max health to 20.0");
         setMaxHealth(player, 20.0D);
+        plugin.logGame("  - Removing potion effects");
         player.removePotionEffect(PotionEffectType.SLOW_FALLING);
         player.removePotionEffect(PotionEffectType.JUMP_BOOST);
         player.removePotionEffect(PotionEffectType.FIRE_RESISTANCE);
@@ -983,8 +1011,11 @@ public final class GameManager {
         player.removePotionEffect(PotionEffectType.ABSORPTION);
         player.removePotionEffect(PotionEffectType.REGENERATION);
         player.removePotionEffect(PotionEffectType.GLOWING);
+        plugin.logGame("  - Removing from teams");
         removeFromTeams(player);
+        plugin.logGame("  - Resetting configured attributes");
         resetConfiguredAttributes(player);
+        plugin.logGame("clearGamemodeEffects() complete");
     }
 
     // Enchanted-golden-apple effects during the celebration so flyers don't burn up and die.
@@ -1528,11 +1559,15 @@ public final class GameManager {
     }
 
     private void checkWinCondition() {
+        plugin.logGame("checkWinCondition() called, state=" + state);
         if (state != GameState.RUNNING && state != GameState.DEATHMATCH) {
+            plugin.logGame("  - State is not RUNNING/DEATHMATCH, returning early");
             return;
         }
         List<Player> alive = alivePlayers();
+        plugin.logGame("  - Alive players: " + alive.size());
         if (isTeamMode()) {
+            plugin.logGame("  - Team mode detected");
             Set<String> teams = new HashSet<>();
             for (Player player : alive) {
                 String team = playerTeams.get(player.getUniqueId());
@@ -1540,15 +1575,20 @@ public final class GameManager {
                     teams.add(team);
                 }
             }
+            plugin.logGame("  - Teams remaining: " + teams.size() + " " + teams);
             if (teams.size() <= 1) {
+                plugin.logGame("  - Win condition met! Starting celebration");
                 startCelebration(alive.isEmpty() ? null : alive.getFirst(),
                         teams.isEmpty() ? null : teams.iterator().next());
             }
             return;
         }
+        plugin.logGame("  - Free-for-all mode");
         if (alive.size() > 1) {
+            plugin.logGame("  - More than 1 player alive, no winner yet");
             return;
         }
+        plugin.logGame("  - Win condition met! Starting celebration");
         startCelebration(alive.isEmpty() ? null : alive.getFirst(), null);
     }
 
@@ -1584,15 +1624,22 @@ public final class GameManager {
     }
 
     private void startCelebration(Player winner, String winningTeam) {
+        plugin.logGame("=== CELEBRATION START ===");
+        plugin.logGame("Winner: " + (winner != null ? winner.getName() : "none") + ", WinningTeam: " + winningTeam);
         if (state == GameState.CELEBRATION || state == GameState.WAITING) {
+            plugin.logGame("EARLY RETURN: state=" + state);
             return;
         }
+        plugin.logGame("Stopping tasks...");
         stopTasks();
         state = GameState.CELEBRATION;
         World world = arenaService.mainWorld();
+        plugin.logGame("Setting round PVP to false for celebration");
         setRoundPvp(world, false, "celebration");
 
+        plugin.logGame("Clearing saved flight states");
         savedFlightStates.clear();
+        plugin.logGame("Showing all players");
         showAllPlayers();
 
         // Announce the result immediately.
@@ -1604,6 +1651,7 @@ public final class GameManager {
         } else {
             broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + "Round ended with no winner.");
         }
+        plugin.logGame("Broadcasting top kills...");
         broadcastTopKills();
 
         // Wait a few seconds so the player who just died can respawn and join the gamemode
@@ -1631,21 +1679,32 @@ public final class GameManager {
     }
 
     private void prepareCelebrationParticipant(Player player) {
+        plugin.logGame("prepareCelebrationParticipant() for: " + player.getName());
         // Celebrate up in the lobby, not down in the lava arena (configurable).
         if (plugin.settings().celebration().lobbyCelebration()) {
+            plugin.logGame("  - Celebration in lobby enabled, teleporting");
             Location lobby = arenaService.lobbyLocation();
             if (lobby != null) {
+                plugin.logGame("  - Teleporting to: " + formatLocation(lobby));
                 player.teleport(lobby);
+            } else {
+                plugin.logGame("  - Lobby location is null, cannot teleport");
             }
         }
+        plugin.logGame("  - Saving flight state: allow=" + player.getAllowFlight() + ", flying=" + player.isFlying());
         savedFlightStates.putIfAbsent(player.getUniqueId(),
                 new FlightState(player.getAllowFlight(), player.isFlying()));
+        plugin.logGame("  - Current gamemode: " + player.getGameMode());
         if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
+            plugin.logGame("  - Setting gamemode to ADVENTURE");
             player.setGameMode(GameMode.ADVENTURE);
         }
+        plugin.logGame("  - Enabling flight");
         player.setAllowFlight(true);
         player.setFlying(true);
+        plugin.logGame("  - Applying celebration effects");
         applyCelebrationEffects(player);
+        plugin.logGame("prepareCelebrationParticipant() complete");
     }
 
     private void startFireworkLoop(Player winner) {
@@ -1695,44 +1754,76 @@ public final class GameManager {
     }
 
     private void finishCelebration() {
+        plugin.logGame("=== FINISH CELEBRATION START ===");
+        plugin.logGame("Current state: " + state);
+        plugin.logGame("Stopping all tasks...");
         stopTasks();
         World world = arenaService.mainWorld();
+        plugin.logGame("World: " + (world != null ? world.getName() : "null"));
         if (world != null) {
+            plugin.logGame("Restoring world state...");
             restoreWorldState(world);
         }
+        plugin.logGame("Releasing force-loaded chunks...");
         arenaService.releaseForceLoadedChunks(forceLoadedChunks);
+        plugin.logGame("Cleaning up round memory...");
         cleanupRoundMemory();
         state = GameState.WAITING;
+        plugin.logGame("State set to WAITING, calling finalLobbyCleanup...");
         finalLobbyCleanup();
-        plugin.logGame("Celebration finished; players returned to lobby.");
+        plugin.logGame("=== CELEBRATION FINISHED ===");
     }
 
     private void finalLobbyCleanup() {
+        plugin.logGame("=== FINAL LOBBY CLEANUP START ===");
         World world = arenaService.mainWorld();
-        for (Player player : Bukkit.getOnlinePlayers()) {
+        plugin.logGame("Main world: " + (world != null ? world.getName() : "null"));
+
+        List<Player> onlinePlayers = new ArrayList<>(Bukkit.getOnlinePlayers());
+        plugin.logGame("Total online players: " + onlinePlayers.size());
+
+        for (Player player : onlinePlayers) {
+            plugin.logGame("  Cleaning up player: " + player.getName());
+            plugin.logGame("    - Clearing inventory");
             player.getInventory().clear();
+            plugin.logGame("    - Removing potion effects (" + player.getActivePotionEffects().size() + " effects)");
             for (PotionEffect effect : player.getActivePotionEffects()) {
                 player.removePotionEffect(effect.getType());
             }
+            plugin.logGame("    - Setting fire ticks to 0");
             player.setFireTicks(0);
+            plugin.logGame("    - Setting fall distance to 0");
             player.setFallDistance(0.0F);
+            plugin.logGame("    - Setting invulnerable to false");
             player.setInvulnerable(false);
+            plugin.logGame("    - Setting allow flight to false");
             player.setAllowFlight(false);
+            plugin.logGame("    - Setting flying to false");
             player.setFlying(false);
+            plugin.logGame("    - Current gamemode: " + player.getGameMode());
             if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
+                plugin.logGame("    - Changing gamemode to ADVENTURE");
                 player.setGameMode(GameMode.ADVENTURE);
             }
+            plugin.logGame("    - Sending player to lobby");
             sendPlayerToLobby(player);
         }
 
         if (world != null) {
+            plugin.logGame("Removing non-player entities from world...");
+            int removed = 0;
             for (Entity entity : world.getEntities()) {
                 if (!(entity instanceof Player)) {
+                    plugin.logGame("  - Removing entity: " + entity.getType());
                     entity.remove();
+                    removed++;
                 }
             }
+            plugin.logGame("Removed " + removed + " non-player entities");
         }
+        plugin.logGame("Clearing saved flight states");
         savedFlightStates.clear();
+        plugin.logGame("=== FINAL LOBBY CLEANUP FINISHED ===");
     }
 
     private void saveWorldState(World world) {

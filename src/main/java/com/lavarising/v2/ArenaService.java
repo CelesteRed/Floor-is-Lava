@@ -68,17 +68,22 @@ public final class ArenaService {
     public Location lobbyLocation() {
         World world = lobbyWorld();
         if (world == null) {
+            plugin.logGame("lobbyLocation: lobby world is null!");
             return null;
         }
+        plugin.logGame("lobbyLocation: lobby world = " + world.getName());
 
         LavaConfig.Lobby lobby = plugin.settings().lobby();
         if (lobby.configured()) {
-            return new Location(world, lobby.x(), lobby.y(), lobby.z(), lobby.yaw(), lobby.pitch());
+            Location loc = new Location(world, lobby.x(), lobby.y(), lobby.z(), lobby.yaw(), lobby.pitch());
+            plugin.logGame("lobbyLocation: configured lobby at " + loc.getX() + "," + loc.getY() + "," + loc.getZ());
+            return loc;
         }
-        // The lobby is a pure void dimension with no spawn set yet: send players to the arena world
-        // spawn so nobody drops into the void. Build a spawn and run /lava setlobby to use the lobby.
-        World arena = mainWorld();
-        return arena != null ? arena.getSpawnLocation() : null;
+        // The lobby is a pure void dimension with no spawn set yet: send players to the lobby world's spawn.
+        // Build a spawn and run /lava setlobby to use the lobby.
+        Location fallback = world.getSpawnLocation();
+        plugin.logGame("lobbyLocation: using lobby world spawn (not configured) at " + fallback.getX() + "," + fallback.getY() + "," + fallback.getZ() + " in " + world.getName());
+        return fallback;
     }
 
     public ArenaSelection selectArena() {
