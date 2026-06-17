@@ -18,7 +18,7 @@ import org.bukkit.entity.Player;
 
 public final class LavaCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
-            "start", "stop", "reset", "status", "bypass", "revive", "setlobby", "set", "get", "reload", "help");
+            "start", "stop", "reset", "status", "bypass", "revive", "setlobby", "setleaderboard", "set", "get", "reload", "help");
     private static final List<String> SETTINGS = List.of(
             "logging.console",
             "lobby.world",
@@ -81,6 +81,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             case "bypass" -> handleBypass(sender, args);
             case "revive" -> handleRevive(sender, args);
             case "setlobby" -> handleSetLobby(sender, args);
+            case "setleaderboard" -> handleSetLeaderboard(sender, args);
             case "set" -> handleSet(sender, args);
             case "get" -> handleGet(sender, args);
             case "reload" -> handleReload(sender);
@@ -313,6 +314,37 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
                 + ChatColor.YELLOW + ". Players spawn here on join (no round) and after rounds.");
     }
 
+    private void handleSetLeaderboard(CommandSender sender, String[] args) {
+        if (!requireAdmin(sender)) {
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(ChatColor.RED + "Usage: Stand where you want the leaderboard and run /lava setleaderboard <type>");
+            sender.sendMessage(ChatColor.RED + "Types: wins, kills, rounds");
+            return;
+        }
+        if (args.length < 2) {
+            sender.sendMessage(ChatColor.RED + "Usage: /lava setleaderboard <wins|kills|rounds>");
+            return;
+        }
+
+        LeaderboardType type = LeaderboardType.byId(args[1]);
+        if (type == null) {
+            sender.sendMessage(ChatColor.RED + "Unknown leaderboard type: " + args[1]);
+            sender.sendMessage(ChatColor.RED + "Types: wins, kills, rounds");
+            return;
+        }
+
+        Location location = player.getLocation();
+        plugin.leaderboard().setLeaderboardLocation(location, type);
+        sender.sendMessage(ChatColor.YELLOW + "Leaderboard set to " + ChatColor.WHITE
+                + type.displayName() + ChatColor.YELLOW + " at "
+                + formatCoordinate(location.getX()) + ", "
+                + formatCoordinate(location.getY()) + ", "
+                + formatCoordinate(location.getZ())
+                + ChatColor.YELLOW + ".");
+    }
+
     private void handleSet(CommandSender sender, String[] args) {
         if (!requireAdmin(sender)) {
             return;
@@ -417,6 +449,8 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
                 + " - override lava speed");
         sender.sendMessage(ChatColor.GRAY + "/lava setlobby" + ChatColor.DARK_GRAY
                 + " - set the lobby spawn (stand in the lobby dimension)");
+        sender.sendMessage(ChatColor.GRAY + "/lava setleaderboard <wins|kills|rounds>" + ChatColor.DARK_GRAY
+                + " - set leaderboard hologram (stand where you want it)");
         sender.sendMessage(ChatColor.GRAY + "/lava revive <player|@a|@r|@s|@p> [anchor]" + ChatColor.DARK_GRAY
                 + " - revive a player (supports target selectors)");
         sender.sendMessage(ChatColor.GRAY + "/lava set <path> <value>" + ChatColor.DARK_GRAY + " - update config");
@@ -461,6 +495,9 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         }
         if (sub.equals("start") && args.length == 2) {
             return filter(java.util.Arrays.stream(GameModeType.values()).map(GameModeType::id).toList(), args[1]);
+        }
+        if (sub.equals("setleaderboard") && args.length == 2) {
+            return filter(List.of("wins", "kills", "rounds"), args[1]);
         }
         return Collections.emptyList();
     }

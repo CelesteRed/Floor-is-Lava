@@ -11,6 +11,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
     private GamemodeService gamemodeService;
     private ArenaService arenaService;
     private GameManager gameManager;
+    private LeaderboardManager leaderboardManager;
 
     @Override
     public void onEnable() {
@@ -25,6 +26,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
         gamemodeService.load();
         arenaService = new ArenaService(this, arenaStore);
         gameManager = new GameManager(this, arenaService, arenaStore);
+        leaderboardManager = new LeaderboardManager(this);
 
         // Register the command and listeners first so they always work, even if the
         // optional lobby-dimension setup below runs into trouble.
@@ -103,6 +105,10 @@ public final class LavaRisingPlugin extends JavaPlugin {
 
     public GameManager game() {
         return gameManager;
+    }
+
+    public LeaderboardManager leaderboard() {
+        return leaderboardManager;
     }
 
     public ArenaStore arenaStore() {

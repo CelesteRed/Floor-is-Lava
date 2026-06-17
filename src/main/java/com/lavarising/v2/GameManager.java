@@ -1642,6 +1642,10 @@ public final class GameManager {
         plugin.logGame("Showing all players");
         showAllPlayers();
 
+        // Record leaderboard stats
+        plugin.logGame("Recording leaderboard stats...");
+        recordLeaderboardStats(winner, winningTeam);
+
         // Announce the result immediately.
         if (winningTeam != null) {
             broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + teamDisplayName(winningTeam)
@@ -1753,6 +1757,33 @@ public final class GameManager {
         });
     }
 
+    private void recordLeaderboardStats(Player winner, String winningTeam) {
+        // Record all participating players
+        for (UUID uuid : activePlayers) {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player != null) {
+                plugin.leaderboard().recordPlayerRound(uuid, player.getName());
+                plugin.leaderboard().recordPlayerKills(uuid, player.getName(), kills.getOrDefault(uuid, 0));
+            }
+        }
+        // Record winner
+        if (winningTeam != null) {
+            // Team mode: record wins for the winning team
+            for (Map.Entry<UUID, String> entry : playerTeams.entrySet()) {
+                if (winningTeam.equals(entry.getValue())) {
+                    Player player = Bukkit.getPlayer(entry.getKey());
+                    if (player != null) {
+                        plugin.leaderboard().recordPlayerWin(entry.getKey(), player.getName());
+                    }
+                }
+            }
+        } else if (winner != null) {
+            // Free-for-all mode: record win for winner
+            plugin.leaderboard().recordPlayerWin(winner.getUniqueId(), winner.getName());
+        }
+        plugin.leaderboard().updateDisplay();
+    }
+
     private void finishCelebration() {
         plugin.logGame("=== FINISH CELEBRATION START ===");
         plugin.logGame("Current state: " + state);
@@ -1766,6 +1797,8 @@ public final class GameManager {
         }
         plugin.logGame("Releasing force-loaded chunks...");
         arenaService.releaseForceLoadedChunks(forceLoadedChunks);
+        plugin.logGame("Saving leaderboard stats...");
+        plugin.leaderboard().saveStats();
         plugin.logGame("Cleaning up round memory...");
         cleanupRoundMemory();
         state = GameState.WAITING;
