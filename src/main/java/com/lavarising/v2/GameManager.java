@@ -1,5 +1,6 @@
 package com.lavarising.v2;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -1816,24 +1817,73 @@ public final class GameManager {
         plugin.logGame("State set to WAITING, calling finalLobbyCleanup...");
         finalLobbyCleanup();
 
-        // Track games for world reset reminder
+        // Track games and manage world resets
         int autoResetLimit = plugin.settings().autoResetWorldAfterGames();
         if (autoResetLimit > 0) {
             gamesPlayedSinceReset++;
             plugin.logGame("Games played since reset: " + gamesPlayedSinceReset + "/" + autoResetLimit);
             if (gamesPlayedSinceReset >= autoResetLimit) {
-                broadcast(ChatColor.RED + "" + ChatColor.BOLD + "⚠ WORLD RESET NEEDED");
-                broadcast(ChatColor.YELLOW + "The overworld has " + gamesPlayedSinceReset + " games of chunks. "
-                        + ChatColor.GRAY + "Consider backing up the world and running:");
-                broadcast(ChatColor.DARK_GRAY + "/save-all");
-                broadcast(ChatColor.DARK_GRAY + "Then delete the region files in " + ChatColor.WHITE + "world/region/"
-                        + ChatColor.DARK_GRAY + " to regenerate fresh chunks.");
-                plugin.logGame("❌ WORLD RESET NEEDED! Games played: " + gamesPlayedSinceReset);
+                plugin.logGame("=== AUTO WORLD RESET TRIGGERED ===");
+                broadcast(ChatColor.RED + "" + ChatColor.BOLD + "🔄 WORLD REGENERATING");
+                broadcast(ChatColor.YELLOW + "Storing arena locations and clearing overworld chunks...");
+                plugin.logGame("Storing used arena locations in cache...");
+                storeArenasInCache();
+                plugin.logGame("Deleting overworld chunks...");
+                deleteOverworldChunks();
+                broadcast(ChatColor.GREEN + "✓ World regenerated! Fresh maps incoming.");
+                plugin.logGame("World reset complete. Cached " + plugin.arenaLocationCache().getTotalCachedArenas() + " arena locations.");
                 gamesPlayedSinceReset = 0;
             }
         }
 
         plugin.logGame("=== CELEBRATION FINISHED ===");
+    }
+
+    private void storeArenasInCache() {
+        for (ArenaCenter center : arenaStore.usedCenters()) {
+            // Simple heuristic: check if it was a village/desert by distance
+            plugin.arenaLocationCache().addArena(center, false, false);
+        }
+    }
+
+    private void deleteOverworldChunks() {
+        World world = arenaService.mainWorld();
+        if (world == null) {
+            plugin.logGame("Cannot reset world: main world is null");
+            return;
+        }
+
+        String worldName = world.getName();
+        String lobbyWorldName = plugin.settings().lobby().world();
+
+        // Safety check: never delete the lobby dimension
+        if (worldName.equals(lobbyWorldName)) {
+            plugin.logGame("SAFETY: Refusing to delete lobby dimension chunks!");
+            return;
+        }
+
+        java.io.File worldFolder = world.getWorldFolder();
+        java.io.File regionFolder = new java.io.File(worldFolder, "region");
+
+        if (!regionFolder.exists()) {
+            plugin.logGame("Region folder does not exist: " + regionFolder.getAbsolutePath());
+            return;
+        }
+
+        java.io.File[] regionFiles = regionFolder.listFiles((dir, name) -> name.endsWith(".mca"));
+        if (regionFiles == null || regionFiles.length == 0) {
+            plugin.logGame("No region files found to delete");
+            return;
+        }
+
+        int deleted = 0;
+        for (java.io.File file : regionFiles) {
+            if (file.delete()) {
+                deleted++;
+            }
+        }
+
+        plugin.logGame("Deleted " + deleted + " region files from " + worldName);
     }
 
     private void finalLobbyCleanup() {

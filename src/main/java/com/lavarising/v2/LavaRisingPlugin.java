@@ -15,6 +15,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
     private ArenaService arenaService;
     private GameManager gameManager;
     private LeaderboardManager leaderboardManager;
+    private ArenaLocationCache arenaLocationCache;
     private long lastConfigModified = 0;
 
     @Override
@@ -31,6 +32,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
         arenaService = new ArenaService(this, arenaStore);
         gameManager = new GameManager(this, arenaService, arenaStore);
         leaderboardManager = new LeaderboardManager(this);
+        arenaLocationCache = new ArenaLocationCache(this);
 
         // Register the command and listeners first so they always work, even if the
         // optional lobby-dimension setup below runs into trouble.
@@ -151,6 +153,10 @@ public final class LavaRisingPlugin extends JavaPlugin {
 
     public LeaderboardManager leaderboard() {
         return leaderboardManager;
+    }
+
+    public ArenaLocationCache arenaLocationCache() {
+        return arenaLocationCache;
     }
 
     public ArenaStore arenaStore() {
