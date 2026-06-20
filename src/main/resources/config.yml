@@ -6,6 +6,11 @@ logging:
 # Auto-reload config.yml when file is modified (without server restart)
 autoReloadConfig: true
 
+# Auto-reset overworld chunks to free disk space after X games
+# Keeps track of previously used arena locations for future reuse (same seed)
+# Set to 0 to disable
+autoResetWorldAfterGames: 20
+
 # The lobby is a dedicated, EMPTY void dimension (default key cr_lava:lobby), separate from the
 # arena world. No platform is generated - build your own spawn in the dimension, stand on it, and
 # run /lava setlobby. Players spawn here when they join while no round is running and after rounds.

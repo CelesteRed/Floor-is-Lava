@@ -14,6 +14,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 
 public final class LavaConfig {
     private final boolean consoleLogging;
+    private final int autoResetWorldAfterGames;
     private final Lobby lobby;
     private final Start start;
     private final Round round;
@@ -25,6 +26,7 @@ public final class LavaConfig {
     private final BuildLimits buildLimits;
 
     private LavaConfig(boolean consoleLogging,
+                       int autoResetWorldAfterGames,
                        Lobby lobby,
                        Start start,
                        Round round,
@@ -35,6 +37,7 @@ public final class LavaConfig {
                        Performance performance,
                        BuildLimits buildLimits) {
         this.consoleLogging = consoleLogging;
+        this.autoResetWorldAfterGames = autoResetWorldAfterGames;
         this.lobby = lobby;
         this.start = start;
         this.round = round;
@@ -48,6 +51,7 @@ public final class LavaConfig {
 
     public static LavaConfig load(FileConfiguration config) {
         boolean consoleLogging = config.getBoolean("logging.console", true);
+        int autoResetWorldAfterGames = Math.max(0, config.getInt("autoResetWorldAfterGames", 20));
         Lobby lobby = new Lobby(
                 config.getString("lobby.world", "lobby"),
                 sanitizeNamespace(config.getString("lobby.namespace", "cr_lava")),
@@ -143,12 +147,16 @@ public final class LavaConfig {
                 clamp(config.getInt("buildLimits.unlockWhenLavaY", 60), -64, 319),
                 clamp(config.getInt("buildLimits.warningY", 200), -64, 319));
 
-        return new LavaConfig(consoleLogging, lobby, start, round, lavaSpeeds, deathmatch,
+        return new LavaConfig(consoleLogging, autoResetWorldAfterGames, lobby, start, round, lavaSpeeds, deathmatch,
                 celebration.normalized(), arenaSelection.normalized(), performance, buildLimits);
     }
 
     public boolean consoleLogging() {
         return consoleLogging;
+    }
+
+    public int autoResetWorldAfterGames() {
+        return autoResetWorldAfterGames;
     }
 
     public Lobby lobby() {

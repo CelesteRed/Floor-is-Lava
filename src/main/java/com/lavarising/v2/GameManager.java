@@ -66,6 +66,7 @@ public final class GameManager {
 
     private GameState state = GameState.WAITING;
     private int currentY = -65;
+    private int gamesPlayedSinceReset = 0;
     private ArenaCenter arenaCenter;
     private ArenaBounds arenaBounds;
     private Material buildingBlock = Material.DIRT;
@@ -1814,6 +1815,24 @@ public final class GameManager {
         state = GameState.WAITING;
         plugin.logGame("State set to WAITING, calling finalLobbyCleanup...");
         finalLobbyCleanup();
+
+        // Track games for world reset reminder
+        int autoResetLimit = plugin.settings().autoResetWorldAfterGames();
+        if (autoResetLimit > 0) {
+            gamesPlayedSinceReset++;
+            plugin.logGame("Games played since reset: " + gamesPlayedSinceReset + "/" + autoResetLimit);
+            if (gamesPlayedSinceReset >= autoResetLimit) {
+                broadcast(ChatColor.RED + "" + ChatColor.BOLD + "⚠ WORLD RESET NEEDED");
+                broadcast(ChatColor.YELLOW + "The overworld has " + gamesPlayedSinceReset + " games of chunks. "
+                        + ChatColor.GRAY + "Consider backing up the world and running:");
+                broadcast(ChatColor.DARK_GRAY + "/save-all");
+                broadcast(ChatColor.DARK_GRAY + "Then delete the region files in " + ChatColor.WHITE + "world/region/"
+                        + ChatColor.DARK_GRAY + " to regenerate fresh chunks.");
+                plugin.logGame("❌ WORLD RESET NEEDED! Games played: " + gamesPlayedSinceReset);
+                gamesPlayedSinceReset = 0;
+            }
+        }
+
         plugin.logGame("=== CELEBRATION FINISHED ===");
     }
 
