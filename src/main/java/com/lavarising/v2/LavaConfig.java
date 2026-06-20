@@ -63,7 +63,8 @@ public final class LavaConfig {
                 config.getBoolean("start.publicStartWhenNoAdminOnline", true),
                 clamp(config.getInt("start.countdownSeconds", 10), 3, 60),
                 config.getBoolean("start.gamemodeVote", true),
-                clamp(config.getInt("start.voteSeconds", 15), 3, 120));
+                clamp(config.getInt("start.voteSeconds", 15), 3, 120),
+                config.getBoolean("start.showPlayerCountActionBar", true));
 
         int startLavaY = clamp(config.getInt("round.startLavaY", -64), -256, 319);
         int maxLavaY = clamp(config.getInt("round.maxLavaY", 319), startLavaY + 1, 319);
@@ -269,7 +270,7 @@ public final class LavaConfig {
     }
 
     public record Start(int minPlayers, boolean publicStartWhenNoAdminOnline, int countdownSeconds,
-                        boolean gamemodeVote, int voteSeconds) {
+                        boolean gamemodeVote, int voteSeconds, boolean showPlayerCountActionBar) {
     }
 
     public record Round(String world,

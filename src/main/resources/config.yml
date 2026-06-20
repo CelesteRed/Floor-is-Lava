@@ -26,6 +26,8 @@ start:
   # When true, /lava start opens a gamemode vote; voteSeconds is how long it stays open.
   gamemodeVote: true
   voteSeconds: 10
+  # Show player count in action bar while waiting for round to start
+  showPlayerCountActionBar: true
 
 round:
   world: world

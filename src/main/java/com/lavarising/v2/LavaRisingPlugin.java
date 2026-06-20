@@ -1,5 +1,7 @@
 package com.lavarising.v2;
 
+import java.util.List;
+import org.bukkit.ChatColor;
 import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -44,6 +46,9 @@ public final class LavaRisingPlugin extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new GameListener(this), this);
 
+        // Start the player count action bar
+        startPlayerCountActionBar();
+
         // World creation must never disable the plugin; do it last and swallow any failure.
         try {
             lobbyWorldService.ensureLobbyWorld();
@@ -53,6 +58,21 @@ public final class LavaRisingPlugin extends JavaPlugin {
 
         logGame("Enabled LavaRising 2.5.31. Lobby dimension=" + settings.lobby().dimensionKey()
                 + ", minPlayers=" + settings.start().minPlayers() + ".");
+    }
+
+    private void startPlayerCountActionBar() {
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (!settings.start().showPlayerCountActionBar() || !gameManager.isWaiting()) {
+                return;
+            }
+            List<org.bukkit.entity.Player> lobbyPlayers = gameManager.lobbyPlayers();
+            int current = lobbyPlayers.size();
+            int needed = settings.start().minPlayers();
+            String message = ChatColor.AQUA + "Players: " + ChatColor.WHITE + current + ChatColor.DARK_GRAY + "/" + ChatColor.WHITE + needed;
+            for (org.bukkit.entity.Player player : lobbyPlayers) {
+                player.sendActionBar(message);
+            }
+        }, 0L, 20L);
     }
 
     @Override
