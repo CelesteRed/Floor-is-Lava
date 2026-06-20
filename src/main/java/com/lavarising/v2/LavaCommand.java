@@ -354,8 +354,29 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         // /lava leaderboard clear
         if (args.length >= 2 && args[1].equalsIgnoreCase("clear")) {
             plugin.leaderboard().clearLeaderboard();
-            sender.sendMessage(ChatColor.YELLOW + "Leaderboard cleared.");
-            plugin.logGame("Admin " + sender.getName() + " cleared the leaderboard display");
+            sender.sendMessage(ChatColor.YELLOW + "All leaderboards cleared.");
+            plugin.logGame("Admin " + sender.getName() + " cleared all leaderboards");
+            return;
+        }
+
+        // /lava leaderboard add <type> (add at current location, doesn't replace)
+        if (args.length >= 3 && args[1].equalsIgnoreCase("add")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(ChatColor.RED + "Must be a player to add leaderboard at your location");
+                return;
+            }
+            LeaderboardType type = LeaderboardType.byId(args[2]);
+            if (type == null) {
+                sender.sendMessage(ChatColor.RED + "Unknown leaderboard type: " + args[2]);
+                sender.sendMessage(ChatColor.RED + "Types: wins, kills, rounds");
+                return;
+            }
+            Location location = player.getLocation();
+            plugin.leaderboard().addLeaderboard(location, type);
+            sender.sendMessage(ChatColor.YELLOW + "Added leaderboard (" + type.displayName() + ChatColor.YELLOW + ") at "
+                    + ChatColor.WHITE + formatCoordinate(location.getX()) + ", "
+                    + formatCoordinate(location.getY()) + ", "
+                    + formatCoordinate(location.getZ()));
             return;
         }
 
@@ -363,8 +384,9 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         if (args.length < 5) {
             sender.sendMessage(ChatColor.RED + "Usage:");
             sender.sendMessage(ChatColor.RED + "  /lava leaderboard clear");
+            sender.sendMessage(ChatColor.RED + "  /lava leaderboard add <wins|kills|rounds>");
             sender.sendMessage(ChatColor.RED + "  /lava leaderboard set <player> <stat> <amount>");
-            sender.sendMessage(ChatColor.RED + "Stats: wins, kills, rounds");
+            sender.sendMessage(ChatColor.YELLOW + "Example: /lava leaderboard add wins");
             sender.sendMessage(ChatColor.YELLOW + "Example: /lava leaderboard set PlayerName wins 5");
             return;
         }
@@ -566,7 +588,10 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         }
         if (sub.equals("leaderboard")) {
             if (args.length == 2) {
-                return filter(List.of("clear", "set"), args[1]);
+                return filter(List.of("clear", "add", "set"), args[1]);
+            }
+            if (args.length == 3 && args[1].equalsIgnoreCase("add")) {
+                return filter(List.of("wins", "kills", "rounds"), args[2]);
             }
             if (args.length == 3 && args[1].equalsIgnoreCase("set")) {
                 List<String> players = new ArrayList<>();

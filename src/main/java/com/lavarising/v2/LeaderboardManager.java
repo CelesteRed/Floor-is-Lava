@@ -17,9 +17,8 @@ public class LeaderboardManager {
     private final Map<UUID, LeaderboardStats> playerStats = new HashMap<>();
     private final File statsFile;
     private final File configFile;
-    private LeaderboardType currentType = LeaderboardType.WINS;
-    private Location leaderboardLocation;
-    private List<ArmorStand> displayHolograms = new ArrayList<>();
+    private final Map<Location, LeaderboardType> leaderboards = new HashMap<>();
+    private final Map<Location, List<ArmorStand>> displayHolograms = new HashMap<>();
 
     public LeaderboardManager(LavaRisingPlugin plugin) {
         this.plugin = plugin;
@@ -80,7 +79,10 @@ public class LeaderboardManager {
         if (!configFile.exists()) {
             return;
         }
+        leaderboards.clear();
         FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+
+        // Support legacy single leaderboard format
         if (config.contains("leaderboard.world")) {
             String worldName = config.getString("leaderboard.world");
             World world = Bukkit.getWorld(worldName);
@@ -88,27 +90,52 @@ public class LeaderboardManager {
                 double x = config.getDouble("leaderboard.x");
                 double y = config.getDouble("leaderboard.y");
                 double z = config.getDouble("leaderboard.z");
-                leaderboardLocation = new Location(world, x, y, z);
-                plugin.logGame("Loaded leaderboard location: " + worldName + " " + x + "," + y + "," + z);
+                String type = config.getString("leaderboard.type", "wins");
+                LeaderboardType leaderboardType = LeaderboardType.byId(type);
+                if (leaderboardType != null) {
+                    Location loc = new Location(world, x, y, z);
+                    leaderboards.put(loc, leaderboardType);
+                    plugin.logGame("Loaded leaderboard: " + worldName + " " + x + "," + y + "," + z + " (" + type + ")");
+                }
             }
         }
-        String type = config.getString("leaderboard.type", "wins");
-        LeaderboardType loaded = LeaderboardType.byId(type);
-        if (loaded != null) {
-            currentType = loaded;
+
+        // Load multiple leaderboards
+        if (config.contains("leaderboards")) {
+            for (String key : config.getConfigurationSection("leaderboards").getKeys(false)) {
+                String worldName = config.getString("leaderboards." + key + ".world");
+                World world = Bukkit.getWorld(worldName);
+                if (world != null) {
+                    double x = config.getDouble("leaderboards." + key + ".x");
+                    double y = config.getDouble("leaderboards." + key + ".y");
+                    double z = config.getDouble("leaderboards." + key + ".z");
+                    String type = config.getString("leaderboards." + key + ".type", "wins");
+                    LeaderboardType leaderboardType = LeaderboardType.byId(type);
+                    if (leaderboardType != null) {
+                        Location loc = new Location(world, x, y, z);
+                        leaderboards.put(loc, leaderboardType);
+                        plugin.logGame("Loaded leaderboard: " + worldName + " " + x + "," + y + "," + z + " (" + type + ")");
+                    }
+                }
+            }
         }
     }
 
     public void saveConfig() {
         FileConfiguration config = new YamlConfiguration();
-        if (leaderboardLocation != null) {
-            World world = leaderboardLocation.getWorld();
-            config.set("leaderboard.world", world != null ? world.getName() : "world");
-            config.set("leaderboard.x", leaderboardLocation.getX());
-            config.set("leaderboard.y", leaderboardLocation.getY());
-            config.set("leaderboard.z", leaderboardLocation.getZ());
+        int index = 0;
+        for (Map.Entry<Location, LeaderboardType> entry : leaderboards.entrySet()) {
+            Location loc = entry.getKey();
+            LeaderboardType type = entry.getValue();
+            World world = loc.getWorld();
+            String path = "leaderboards." + index;
+            config.set(path + ".world", world != null ? world.getName() : "world");
+            config.set(path + ".x", loc.getX());
+            config.set(path + ".y", loc.getY());
+            config.set(path + ".z", loc.getZ());
+            config.set(path + ".type", type.id());
+            index++;
         }
-        config.set("leaderboard.type", currentType.id());
         try {
             config.save(configFile);
         } catch (Exception e) {
@@ -116,28 +143,43 @@ public class LeaderboardManager {
         }
     }
 
-    public void setLeaderboardLocation(Location location, LeaderboardType type) {
-        this.leaderboardLocation = location;
-        this.currentType = type;
-        saveConfig();
-        updateDisplay();
-        plugin.logGame("Leaderboard set at " + location.getBlockX() + "," + location.getBlockY() + ","
-                + location.getBlockZ() + " type=" + type.id());
-    }
-
     public Location getLeaderboardLocation() {
-        return leaderboardLocation;
+        return leaderboards.keySet().stream().findFirst().orElse(null);
     }
 
     public LeaderboardType getCurrentType() {
-        return currentType;
+        Location loc = getLeaderboardLocation();
+        return loc != null ? leaderboards.get(loc) : LeaderboardType.WINS;
     }
 
     public void clearLeaderboard() {
         removeOldHolograms();
-        leaderboardLocation = null;
+        leaderboards.clear();
         saveConfig();
-        plugin.logGame("Leaderboard cleared.");
+        plugin.logGame("All leaderboards cleared.");
+    }
+
+    public void setLeaderboardLocation(Location location, LeaderboardType type) {
+        removeOldHolograms();
+        leaderboards.clear();
+        leaderboards.put(location, type);
+        saveConfig();
+        plugin.logGame("Leaderboard set to " + type.displayName() + " at " + location.getX() + "," + location.getY() + "," + location.getZ());
+        updateDisplay();
+    }
+
+    public void addLeaderboard(Location location, LeaderboardType type) {
+        // Remove old holograms for this location if it exists
+        if (displayHolograms.containsKey(location)) {
+            for (ArmorStand stand : displayHolograms.get(location)) {
+                stand.remove();
+            }
+            displayHolograms.remove(location);
+        }
+        leaderboards.put(location, type);
+        saveConfig();
+        plugin.logGame("Added leaderboard (" + type.displayName() + ") at " + location.getX() + "," + location.getY() + "," + location.getZ());
+        updateDisplay();
     }
 
     public void recordPlayerRound(UUID playerUuid, String playerName) {
@@ -168,49 +210,47 @@ public class LeaderboardManager {
     }
 
     public void updateDisplay() {
-        if (leaderboardLocation == null) {
-            plugin.logGame("Leaderboard location not set, skipping display update");
-            return;
-        }
         removeOldHolograms();
-        createHolograms();
+        for (Map.Entry<Location, LeaderboardType> entry : leaderboards.entrySet()) {
+            createHolograms(entry.getKey(), entry.getValue());
+        }
     }
 
     private void removeOldHolograms() {
-        for (ArmorStand hologram : displayHolograms) {
-            hologram.remove();
+        for (List<ArmorStand> stands : displayHolograms.values()) {
+            for (ArmorStand hologram : stands) {
+                hologram.remove();
+            }
         }
         displayHolograms.clear();
     }
 
-    private void createHolograms() {
-        if (leaderboardLocation == null) {
-            return;
-        }
-        World world = leaderboardLocation.getWorld();
+    private void createHolograms(Location displayLoc, LeaderboardType type) {
+        World world = displayLoc.getWorld();
         if (world == null) {
+            plugin.logGame("World is null for leaderboard at " + displayLoc);
             return;
         }
 
-        List<LeaderboardStats> topPlayers = getTopPlayers(10);
-        Location displayLoc = leaderboardLocation.clone().add(0, 2, 0);
+        List<ArmorStand> stands = new ArrayList<>();
+        List<LeaderboardStats> topPlayers = getTopPlayers(10, type);
 
         // Title
         ArmorStand titleStand = world.spawn(displayLoc, ArmorStand.class, stand -> {
-            stand.setCustomName(currentType.displayName());
+            stand.setCustomName(type.displayName());
             stand.setCustomNameVisible(true);
             stand.setInvulnerable(true);
             stand.setVisible(false);
             stand.setGravity(false);
         });
-        displayHolograms.add(titleStand);
+        stands.add(titleStand);
         displayLoc.add(0, -0.3, 0);
 
         // Top 10 players
         int rank = 1;
         for (LeaderboardStats stats : topPlayers) {
             final String line;
-            switch (currentType) {
+            switch (type) {
                 case WINS -> line = ChatColor.GOLD + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
                         + ChatColor.GRAY + " - " + ChatColor.GOLD + stats.wins() + " wins";
                 case KILLS -> line = ChatColor.RED + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
@@ -227,16 +267,21 @@ public class LeaderboardManager {
                 stand.setVisible(false);
                 stand.setGravity(false);
             });
-            displayHolograms.add(playerStand);
+            stands.add(playerStand);
             displayLoc.add(0, -0.3, 0);
             rank++;
         }
+
+        displayHolograms.put(leaderboards.keySet().stream()
+                .filter(loc -> loc.getX() == displayLoc.getX() && loc.getZ() == displayLoc.getZ())
+                .findFirst()
+                .orElse(displayLoc), stands);
     }
 
-    private List<LeaderboardStats> getTopPlayers(int limit) {
+    private List<LeaderboardStats> getTopPlayers(int limit, LeaderboardType type) {
         List<LeaderboardStats> stats = new ArrayList<>(playerStats.values());
         stats.sort((a, b) -> {
-            switch (currentType) {
+            switch (type) {
                 case WINS -> {
                     return Integer.compare(b.wins(), a.wins());
                 }
@@ -251,6 +296,10 @@ public class LeaderboardManager {
                 }
             }
         });
-        return stats.subList(0, Math.min(limit, stats.size()));
+        return stats.stream().limit(limit).toList();
+    }
+
+    public int getTotalLeaderboards() {
+        return leaderboards.size();
     }
 }
