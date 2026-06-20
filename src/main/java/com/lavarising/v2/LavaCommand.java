@@ -350,10 +350,27 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         if (!requireAdmin(sender)) {
             return;
         }
-        if (args.length < 4) {
-            sender.sendMessage(ChatColor.RED + "Usage: /lava leaderboard set <player> <stat> <amount>");
+
+        // /lava leaderboard clear
+        if (args.length >= 2 && args[1].equalsIgnoreCase("clear")) {
+            plugin.leaderboard().clearLeaderboard();
+            sender.sendMessage(ChatColor.YELLOW + "Leaderboard cleared.");
+            plugin.logGame("Admin " + sender.getName() + " cleared the leaderboard display");
+            return;
+        }
+
+        // /lava leaderboard set <player> <stat> <amount>
+        if (args.length < 5) {
+            sender.sendMessage(ChatColor.RED + "Usage:");
+            sender.sendMessage(ChatColor.RED + "  /lava leaderboard clear");
+            sender.sendMessage(ChatColor.RED + "  /lava leaderboard set <player> <stat> <amount>");
             sender.sendMessage(ChatColor.RED + "Stats: wins, kills, rounds");
             sender.sendMessage(ChatColor.YELLOW + "Example: /lava leaderboard set PlayerName wins 5");
+            return;
+        }
+
+        if (!args[1].equalsIgnoreCase("set")) {
+            sender.sendMessage(ChatColor.RED + "Unknown subcommand: " + args[1]);
             return;
         }
 

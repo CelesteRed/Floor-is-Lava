@@ -133,6 +133,13 @@ public class LeaderboardManager {
         return currentType;
     }
 
+    public void clearLeaderboard() {
+        removeOldHolograms();
+        leaderboardLocation = null;
+        saveConfig();
+        plugin.logGame("Leaderboard cleared.");
+    }
+
     public void recordPlayerRound(UUID playerUuid, String playerName) {
         playerStats.computeIfAbsent(playerUuid, k -> new LeaderboardStats(playerUuid, playerName)).addRound();
     }
