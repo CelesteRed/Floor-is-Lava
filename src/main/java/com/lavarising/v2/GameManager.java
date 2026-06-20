@@ -1606,6 +1606,14 @@ public final class GameManager {
         };
     }
 
+    private void showWinnerTitle(String winnerName) {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.sendTitle(ChatColor.GOLD + "" + ChatColor.BOLD + winnerName,
+                    ChatColor.YELLOW + "has won the round!",
+                    5, 20, 5);
+        }
+    }
+
     private void broadcastTopKills() {
         List<Map.Entry<UUID, Integer>> top = kills.entrySet().stream()
                 .sorted((a, b) -> b.getValue() - a.getValue())
@@ -1650,8 +1658,10 @@ public final class GameManager {
         if (winningTeam != null) {
             broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + teamDisplayName(winningTeam)
                     + ChatColor.GOLD + ChatColor.BOLD + " wins!");
+            showWinnerTitle(teamDisplayName(winningTeam));
         } else if (winner != null) {
             broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + winner.getName() + " wins!");
+            showWinnerTitle(ChatColor.GOLD + "" + ChatColor.BOLD + winner.getName());
         } else {
             broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + "Round ended with no winner.");
         }
