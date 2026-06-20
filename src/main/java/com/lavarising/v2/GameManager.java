@@ -383,6 +383,12 @@ public final class GameManager {
         activePlayers.clear();
         eliminatedPlayers.clear();
         participants.forEach(player -> activePlayers.add(player.getUniqueId()));
+
+        // Credit all participants with a round at the start so everyone gets counted
+        for (Player participant : participants) {
+            plugin.leaderboard().recordPlayerRound(participant.getUniqueId(), participant.getName());
+        }
+
         selectJuggernaut(participants);
         setupTeamChaos();
         teleportParticipants(world, participants, selection.center());
