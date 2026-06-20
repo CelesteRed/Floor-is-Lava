@@ -64,6 +64,8 @@ public final class GameManager {
     private final Map<UUID, FlightState> savedFlightStates = new HashMap<>();
     private final Queue<ChunkKey> integrityQueue = new ArrayDeque<>();
     private final Map<ChunkKey, Integer> integrityRepairCursor = new HashMap<>();
+    private BukkitTask searchActionBarTask;
+    private boolean arenaSearchFound;
 
     private GameState state = GameState.WAITING;
     private int currentY = -65;
@@ -303,6 +305,49 @@ public final class GameManager {
         };
     }
 
+    private void startSearchActionBar() {
+        stopSearchActionBar(false);
+        arenaSearchFound = false;
+        final int[] frame = {0};
+        searchActionBarTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            if (state != GameState.SEARCHING && !arenaSearchFound) {
+                stopSearchActionBar(true);
+                return;
+            }
+            String message;
+            if (arenaSearchFound) {
+                message = ChatColor.GREEN + "[ found! ]";
+            } else {
+                int dots = frame[0] % 4;
+                message = ChatColor.GRAY + "[ searching" + ".".repeat(dots) + " ]";
+                frame[0]++;
+            }
+            for (Player player : lobbyPlayers()) {
+                player.sendActionBar(message);
+            }
+        }, 0L, 10L);
+    }
+
+    private void markArenaFound() {
+        arenaSearchFound = true;
+        for (Player player : lobbyPlayers()) {
+            player.sendActionBar(ChatColor.GREEN + "[ found! ]");
+        }
+    }
+
+    private void stopSearchActionBar(boolean clear) {
+        if (searchActionBarTask != null) {
+            searchActionBarTask.cancel();
+            searchActionBarTask = null;
+        }
+        arenaSearchFound = false;
+        if (clear) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                player.sendActionBar(" ");
+            }
+        }
+    }
+
     public StartResult startRound(GameModeType mode) {
         if (state != GameState.WAITING) {
             return StartResult.ALREADY_ACTIVE;
@@ -330,6 +375,7 @@ public final class GameManager {
         // never time out) while chunks are generated. finishStart runs once it resolves.
         state = GameState.SEARCHING;
         broadcast(ChatColor.GRAY + "Finding a fresh arena...");
+        startSearchActionBar();
         plugin.logGame("Arena search started (async): mode=" + mode.id() + ", forceVillage=" + forceVillage + ".");
         arenaService.selectArenaAsync(forceVillage, extraBiomes, selection -> finishStart(mode, selection));
         return StartResult.SEARCHING;
@@ -341,25 +387,30 @@ public final class GameManager {
         if (state != GameState.SEARCHING) {
             // A stop/reset happened while searching; discard this stale result.
             plugin.logGame("Arena search result ignored: state=" + state + ".");
+            stopSearchActionBar(true);
             return;
         }
         World world = arenaService.mainWorld();
         if (world == null) {
             broadcast(ChatColor.RED + "Could not start the round: " + describeStartFailure(StartResult.NO_WORLD));
+            stopSearchActionBar(true);
             state = GameState.WAITING;
             return;
         }
         if (selection == null) {
             broadcast(ChatColor.RED + "Could not start the round: "
                     + describeStartFailure(StartResult.NO_ARENA_FOUND));
+            stopSearchActionBar(true);
             state = GameState.WAITING;
             return;
         }
+        markArenaFound();
         // Players may have left during the search; re-check the lobby before committing.
         List<Player> participants = lobbyPlayers();
         if (participants.size() < plugin.settings().start().minPlayers()) {
             broadcast(ChatColor.RED + "Could not start the round: "
                     + describeStartFailure(StartResult.NOT_ENOUGH_PLAYERS));
+            stopSearchActionBar(true);
             state = GameState.WAITING;
             return;
         }
@@ -392,6 +443,7 @@ public final class GameManager {
         selectJuggernaut(participants);
         setupTeamChaos();
         teleportParticipants(world, participants, selection.center());
+        stopSearchActionBar(true);
         buildTeamChaosWall(world);
         broadcast(ChatColor.AQUA + "" + ChatColor.BOLD + "NEW ARENA "
                 + ChatColor.RESET + ChatColor.GRAY + "— " + ChatColor.WHITE
@@ -417,6 +469,7 @@ public final class GameManager {
         cancelVote();
         plugin.logGame("Cancelling arena search");
         arenaService.cancelSearch();
+        stopSearchActionBar(true);
         plugin.logGame("Stopping all tasks");
         stopTasks();
         World world = arenaService.mainWorld();
@@ -1639,6 +1692,27 @@ public final class GameManager {
         }
     }
 
+    private List<CelebrationNpcManager.PlayerResult> topKillerResults() {
+        return kills.entrySet().stream()
+                .filter(entry -> entry.getValue() > 0)
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .limit(3)
+                .map(entry -> new CelebrationNpcManager.PlayerResult(
+                        entry.getKey(),
+                        playerName(entry.getKey()),
+                        entry.getValue()))
+                .toList();
+    }
+
+    private String playerName(UUID uuid) {
+        Player online = Bukkit.getPlayer(uuid);
+        if (online != null) {
+            return online.getName();
+        }
+        String offline = Bukkit.getOfflinePlayer(uuid).getName();
+        return offline == null ? "Unknown" : offline;
+    }
+
     private void startCelebration(Player winner, String winningTeam) {
         plugin.logGame("=== CELEBRATION START ===");
         plugin.logGame("Winner: " + (winner != null ? winner.getName() : "none") + ", WinningTeam: " + winningTeam);
@@ -1686,6 +1760,7 @@ public final class GameManager {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 prepareCelebrationParticipant(player);
             }
+            plugin.celebrationNpcs().spawnCelebrationNpcs(winner, topKillerResults());
             if (winner != null) {
                 startFireworkLoop(winner);
             }
@@ -1809,6 +1884,8 @@ public final class GameManager {
         stopTasks();
         World world = arenaService.mainWorld();
         plugin.logGame("World: " + (world != null ? world.getName() : "null"));
+        plugin.logGame("Removing celebration NPCs...");
+        plugin.celebrationNpcs().removeActiveNpcs();
         if (world != null) {
             plugin.logGame("Restoring world state...");
             restoreWorldState(world);

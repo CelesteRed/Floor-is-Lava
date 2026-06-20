@@ -1,7 +1,10 @@
 package com.lavarising.v2;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
+import eu.decentsoftware.holograms.api.DHAPI;
+import eu.decentsoftware.holograms.api.holograms.Hologram;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -9,17 +12,17 @@ import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.ArmorStand;
-import org.bukkit.entity.Entity;
-import org.bukkit.util.Vector;
 
 public class LeaderboardManager {
+    private static final String HOLOGRAM_PREFIX = "lavarising_lb_";
+    private static final int DISPLAY_LIMIT = 10;
+
     private final LavaRisingPlugin plugin;
     private final Map<UUID, LeaderboardStats> playerStats = new HashMap<>();
     private final File statsFile;
     private final File configFile;
-    private final Map<Location, LeaderboardType> leaderboards = new HashMap<>();
-    private final Map<Location, List<ArmorStand>> displayHolograms = new HashMap<>();
+    private final Map<Location, LeaderboardType> leaderboards = new LinkedHashMap<>();
+    private final Map<Location, String> displayHolograms = new HashMap<>();
 
     public LeaderboardManager(LavaRisingPlugin plugin) {
         this.plugin = plugin;
@@ -94,7 +97,7 @@ public class LeaderboardManager {
                 String type = config.getString("leaderboard.type", "wins");
                 LeaderboardType leaderboardType = LeaderboardType.byId(type);
                 if (leaderboardType != null) {
-                    Location loc = new Location(world, x, y, z);
+                    Location loc = normalizeLocation(new Location(world, x, y, z));
                     leaderboards.put(loc, leaderboardType);
                     plugin.logGame("Loaded leaderboard: " + worldName + " " + x + "," + y + "," + z + " (" + type + ")");
                 }
@@ -113,13 +116,20 @@ public class LeaderboardManager {
                     String type = config.getString("leaderboards." + key + ".type", "wins");
                     LeaderboardType leaderboardType = LeaderboardType.byId(type);
                     if (leaderboardType != null) {
-                        Location loc = new Location(world, x, y, z);
+                        Location loc = normalizeLocation(new Location(world, x, y, z));
                         leaderboards.put(loc, leaderboardType);
                         plugin.logGame("Loaded leaderboard: " + worldName + " " + x + "," + y + "," + z + " (" + type + ")");
                     }
                 }
             }
         }
+    }
+
+    public void reloadLeaderboards() {
+        removeOldHolograms();
+        leaderboards.clear();
+        loadConfig();
+        updateDisplay();
     }
 
     public void saveConfig() {
@@ -161,25 +171,19 @@ public class LeaderboardManager {
     }
 
     public void setLeaderboardLocation(Location location, LeaderboardType type) {
-        removeOldHolograms();
-        leaderboards.clear();
-        leaderboards.put(location, type);
-        saveConfig();
-        plugin.logGame("Leaderboard set to " + type.displayName() + " at " + location.getX() + "," + location.getY() + "," + location.getZ());
-        updateDisplay();
+        addOrReplaceLeaderboard(location, type, "Set");
     }
 
     public void addLeaderboard(Location location, LeaderboardType type) {
-        // Remove old holograms for this location if it exists
-        if (displayHolograms.containsKey(location)) {
-            for (ArmorStand stand : displayHolograms.get(location)) {
-                stand.remove();
-            }
-            displayHolograms.remove(location);
-        }
-        leaderboards.put(location, type);
+        addOrReplaceLeaderboard(location, type, "Added");
+    }
+
+    private void addOrReplaceLeaderboard(Location location, LeaderboardType type, String action) {
+        Location storedLocation = normalizeLocation(location);
+        leaderboards.put(storedLocation, type);
         saveConfig();
-        plugin.logGame("Added leaderboard (" + type.displayName() + ") at " + location.getX() + "," + location.getY() + "," + location.getZ());
+        plugin.logGame(action + " leaderboard (" + type.displayName() + ") at "
+                + storedLocation.getX() + "," + storedLocation.getY() + "," + storedLocation.getZ());
         updateDisplay();
     }
 
@@ -238,66 +242,87 @@ public class LeaderboardManager {
         }
     }
 
+    public void removeDisplay() {
+        removeOldHolograms();
+    }
+
     private void removeOldHolograms() {
-        for (List<ArmorStand> stands : displayHolograms.values()) {
-            for (ArmorStand hologram : stands) {
-                hologram.remove();
-            }
+        for (String hologramName : displayHolograms.values()) {
+            removeHologram(hologramName);
         }
         displayHolograms.clear();
     }
 
     private void createHolograms(Location displayLoc, LeaderboardType type) {
-        World world = displayLoc.getWorld();
+        Location hologramLocation = displayLoc.clone();
+        World world = hologramLocation.getWorld();
         if (world == null) {
             plugin.logGame("World is null for leaderboard at " + displayLoc);
             return;
         }
 
-        List<ArmorStand> stands = new ArrayList<>();
-        List<LeaderboardStats> topPlayers = getTopPlayers(10, type);
+        List<String> lines = buildLines(type);
+        String hologramName = hologramName(displayLoc);
 
-        // Title
-        ArmorStand titleStand = world.spawn(displayLoc, ArmorStand.class, stand -> {
-            stand.setCustomName(type.displayName());
-            stand.setCustomNameVisible(true);
-            stand.setInvulnerable(true);
-            stand.setVisible(false);
-            stand.setGravity(false);
-        });
-        stands.add(titleStand);
-        displayLoc.add(0, -0.3, 0);
+        try {
+            if (DHAPI.getHologram(hologramName) != null) {
+                DHAPI.removeHologram(hologramName);
+            }
+            Hologram hologram = DHAPI.createHologram(hologramName, hologramLocation, false, lines);
+            hologram.setAlwaysFacePlayer(true);
+            hologram.updateAll();
+            displayHolograms.put(displayLoc.clone(), hologramName);
+        } catch (IllegalArgumentException ex) {
+            plugin.getLogger().warning("Failed to create DecentHolograms leaderboard " + hologramName + ": " + ex.getMessage());
+        }
+    }
 
-        // Top 10 players
+    private List<String> buildLines(LeaderboardType type) {
+        List<String> lines = new ArrayList<>();
+        List<LeaderboardStats> topPlayers = getTopPlayers(DISPLAY_LIMIT, type);
+
+        lines.add(type.displayName());
         int rank = 1;
         for (LeaderboardStats stats : topPlayers) {
-            final String line;
             switch (type) {
-                case WINS -> line = ChatColor.GOLD + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
-                        + ChatColor.GRAY + " - " + ChatColor.GOLD + stats.wins() + " wins";
-                case KILLS -> line = ChatColor.RED + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
-                        + ChatColor.GRAY + " - " + ChatColor.RED + stats.kills() + " kills";
-                case ROUNDS -> line = ChatColor.AQUA + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
-                        + ChatColor.GRAY + " - " + ChatColor.AQUA + stats.roundsPlayed() + " rounds";
-                default -> line = "";
+                case WINS -> lines.add(ChatColor.GOLD + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
+                        + ChatColor.GRAY + " - " + ChatColor.GOLD + stats.wins() + " wins");
+                case KILLS -> lines.add(ChatColor.RED + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
+                        + ChatColor.GRAY + " - " + ChatColor.RED + stats.kills() + " kills");
+                case ROUNDS -> lines.add(ChatColor.AQUA + "#" + rank + " " + ChatColor.WHITE + stats.playerName()
+                        + ChatColor.GRAY + " - " + ChatColor.AQUA + stats.roundsPlayed() + " rounds");
             }
-
-            ArmorStand playerStand = world.spawn(displayLoc.clone(), ArmorStand.class, stand -> {
-                stand.setCustomName(line);
-                stand.setCustomNameVisible(true);
-                stand.setInvulnerable(true);
-                stand.setVisible(false);
-                stand.setGravity(false);
-            });
-            stands.add(playerStand);
-            displayLoc.add(0, -0.3, 0);
             rank++;
         }
 
-        displayHolograms.put(leaderboards.keySet().stream()
-                .filter(loc -> loc.getX() == displayLoc.getX() && loc.getZ() == displayLoc.getZ())
-                .findFirst()
-                .orElse(displayLoc), stands);
+        if (topPlayers.isEmpty()) {
+            lines.add(ChatColor.GRAY + "No stats yet");
+        }
+        return lines;
+    }
+
+    private void removeHologram(String hologramName) {
+        try {
+            if (DHAPI.getHologram(hologramName) != null) {
+                DHAPI.removeHologram(hologramName);
+            }
+        } catch (IllegalArgumentException ex) {
+            plugin.getLogger().warning("Failed to remove DecentHolograms leaderboard " + hologramName + ": " + ex.getMessage());
+        }
+    }
+
+    private String hologramName(Location location) {
+        World world = location.getWorld();
+        String worldName = world != null ? world.getName() : "world";
+        String source = worldName + ":" + location.getX() + ":" + location.getY() + ":" + location.getZ();
+        return HOLOGRAM_PREFIX + UUID.nameUUIDFromBytes(source.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+    }
+
+    private Location normalizeLocation(Location location) {
+        Location copy = location.clone();
+        copy.setYaw(0.0F);
+        copy.setPitch(0.0F);
+        return copy;
     }
 
     private List<LeaderboardStats> getTopPlayers(int limit, LeaderboardType type) {

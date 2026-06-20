@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -50,6 +51,9 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             "performance.fastLavaChunksPerTick",
             "arenaSelection.biomeWhitelistEnabled",
             "arenaSelection.biomeWhitelist");
+    private static final List<String> DISPLAY_SET_TARGETS = List.of(
+            "leaderboard",
+            "leaderboardnpc");
 
     private final LavaRisingPlugin plugin;
 
@@ -155,7 +159,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
 
     private void handleStatus(CommandSender sender) {
         LavaConfig.Lobby lobby = plugin.settings().lobby();
-        sender.sendMessage(ChatColor.YELLOW + "LavaRising 2.5.31");
+        sender.sendMessage(ChatColor.YELLOW + "LavaRising 2.7.0");
         sender.sendMessage(ChatColor.GRAY + "State: " + ChatColor.WHITE + plugin.game().state());
         sender.sendMessage(ChatColor.GRAY + "Lobby dimension: " + ChatColor.WHITE + lobby.dimensionKey()
                 + ChatColor.GRAY + " spawn " + ChatColor.WHITE
@@ -338,7 +342,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
 
         Location location = player.getLocation();
         plugin.leaderboard().setLeaderboardLocation(location, type);
-        sender.sendMessage(ChatColor.YELLOW + "Leaderboard set to " + ChatColor.WHITE
+        sender.sendMessage(ChatColor.YELLOW + "Leaderboard added/set to " + ChatColor.WHITE
                 + type.displayName() + ChatColor.YELLOW + " at "
                 + formatCoordinate(location.getX()) + ", "
                 + formatCoordinate(location.getY()) + ", "
@@ -443,8 +447,14 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         if (!requireAdmin(sender)) {
             return;
         }
+        if (args.length >= 2 && handleDisplaySet(sender, args)) {
+            return;
+        }
         if (args.length < 3) {
             sender.sendMessage(ChatColor.RED + "Usage: /lava set <config.path> <value>");
+            sender.sendMessage(ChatColor.RED + "Display usage:");
+            sender.sendMessage(ChatColor.RED + "  /lava set leaderboard <wins|kills|rounds> [x y z]");
+            sender.sendMessage(ChatColor.RED + "  /lava set leaderboardnpc <winner|1kill|2kill|3kill> <dancing|still|crouching> [x y z]");
             return;
         }
         String path = args[1];
@@ -453,6 +463,115 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         plugin.saveConfig();
         plugin.reloadSettings();
         sender.sendMessage(ChatColor.YELLOW + path + " set to " + ChatColor.WHITE + rawValue + ChatColor.YELLOW + ".");
+    }
+
+    private boolean handleDisplaySet(CommandSender sender, String[] args) {
+        String target = args[1].toLowerCase(Locale.ROOT);
+        if (target.equals("leaderboard")) {
+            if (args.length < 3) {
+                sender.sendMessage(ChatColor.RED + "Usage: /lava set leaderboard <wins|kills|rounds> [x y z]");
+                sender.sendMessage(ChatColor.GRAY + "Coordinates support ~, ~1, and absolute numbers. Omit coordinates to use your current location.");
+                return true;
+            }
+            LeaderboardType type = LeaderboardType.byId(args[2]);
+            if (type == null) {
+                sender.sendMessage(ChatColor.RED + "Unknown leaderboard type: " + args[2]);
+                sender.sendMessage(ChatColor.RED + "Types: wins, kills, rounds");
+                return true;
+            }
+            Location location = resolveCommandLocation(sender, args, 3);
+            if (location == null) {
+                return true;
+            }
+            plugin.leaderboard().setLeaderboardLocation(location, type);
+            sender.sendMessage(ChatColor.YELLOW + "Leaderboard added/set to " + ChatColor.WHITE
+                    + type.displayName() + ChatColor.YELLOW + " at " + formatLocation(location) + ChatColor.YELLOW + ".");
+            return true;
+        }
+
+        if (!target.equals("leaderboardnpc")) {
+            return false;
+        }
+        if (args.length < 4) {
+            sender.sendMessage(ChatColor.RED + "Usage: /lava set leaderboardnpc <winner|1kill|2kill|3kill> <dancing|still|crouching> [x y z]");
+            return true;
+        }
+        CelebrationNpcSlot slot = CelebrationNpcSlot.byCommandId(args[2]);
+        if (slot == null) {
+            sender.sendMessage(ChatColor.RED + "Unknown leaderboard NPC slot: " + args[2]);
+            sender.sendMessage(ChatColor.RED + "Slots: winner, 1kill, 2kill, 3kill");
+            return true;
+        }
+        CelebrationNpcMode mode = CelebrationNpcMode.byId(args[3]);
+        if (mode == null) {
+            sender.sendMessage(ChatColor.RED + "Unknown leaderboard NPC mode: " + args[3]);
+            sender.sendMessage(ChatColor.RED + "Modes: dancing, still, crouching");
+            return true;
+        }
+        Location location = resolveCommandLocation(sender, args, 4);
+        if (location == null) {
+            return true;
+        }
+        plugin.celebrationNpcs().setPlacement(slot, location, mode);
+        sender.sendMessage(ChatColor.YELLOW + slot.displayName() + " NPC location set to "
+                + ChatColor.WHITE + formatLocation(location)
+                + ChatColor.YELLOW + " (" + mode.id() + ").");
+        return true;
+    }
+
+    private Location resolveCommandLocation(CommandSender sender, String[] args, int startIndex) {
+        Location base = sender instanceof Player player ? player.getLocation() : null;
+        if (args.length <= startIndex) {
+            if (base == null) {
+                sender.sendMessage(ChatColor.RED + "Console must provide coordinates and world.");
+                return null;
+            }
+            return base;
+        }
+        if (args.length - startIndex < 3) {
+            sender.sendMessage(ChatColor.RED + "Location must be x y z, for example: ~ ~ ~");
+            return null;
+        }
+
+        World world = base != null ? base.getWorld() : null;
+        if (args.length > startIndex + 3) {
+            world = Bukkit.getWorld(args[startIndex + 3]);
+        }
+        if (world == null) {
+            sender.sendMessage(ChatColor.RED + "Unknown or missing world. Add a world name after x y z.");
+            return null;
+        }
+
+        try {
+            double x = parseCoordinate(args[startIndex], base == null ? 0.0D : base.getX());
+            double y = parseCoordinate(args[startIndex + 1], base == null ? 0.0D : base.getY());
+            double z = parseCoordinate(args[startIndex + 2], base == null ? 0.0D : base.getZ());
+            float yaw = base == null ? 0.0F : base.getYaw();
+            float pitch = base == null ? 0.0F : base.getPitch();
+            return new Location(world, x, y, z, yaw, pitch);
+        } catch (NumberFormatException ex) {
+            sender.sendMessage(ChatColor.RED + "Invalid location. Use numbers or relative values like ~, ~1, ~-2.");
+            return null;
+        }
+    }
+
+    private double parseCoordinate(String token, double base) {
+        if (token.equals("~")) {
+            return base;
+        }
+        if (token.startsWith("~")) {
+            return base + Double.parseDouble(token.substring(1));
+        }
+        return Double.parseDouble(token);
+    }
+
+    private String formatLocation(Location location) {
+        World world = location.getWorld();
+        String worldName = world == null ? "unknown" : world.getName();
+        return worldName + " "
+                + formatCoordinate(location.getX()) + ", "
+                + formatCoordinate(location.getY()) + ", "
+                + formatCoordinate(location.getZ());
     }
 
     private void handleGet(CommandSender sender, String[] args) {
@@ -544,7 +663,11 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.GRAY + "/lava setlobby" + ChatColor.DARK_GRAY
                 + " - set the lobby spawn (stand in the lobby dimension)");
         sender.sendMessage(ChatColor.GRAY + "/lava setleaderboard <wins|kills|rounds>" + ChatColor.DARK_GRAY
-                + " - set leaderboard hologram (stand where you want it)");
+                + " - add/set a leaderboard hologram (stand where you want it)");
+        sender.sendMessage(ChatColor.GRAY + "/lava set leaderboard <wins|kills|rounds> [x y z]" + ChatColor.DARK_GRAY
+                + " - add/set a leaderboard hologram");
+        sender.sendMessage(ChatColor.GRAY + "/lava set leaderboardnpc <winner|1kill|2kill|3kill> <dancing|still|crouching> [x y z]" + ChatColor.DARK_GRAY
+                + " - set celebration NPC slots");
         sender.sendMessage(ChatColor.GRAY + "/lava revive <player|@a|@r|@s|@p> [anchor]" + ChatColor.DARK_GRAY
                 + " - revive a player (supports target selectors)");
         sender.sendMessage(ChatColor.GRAY + "/lava set <path> <value>" + ChatColor.DARK_GRAY + " - update config");
@@ -577,7 +700,26 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
         if ((sub.equals("set") || sub.equals("get")) && args.length == 2) {
+            if (sub.equals("set")) {
+                List<String> values = new ArrayList<>(DISPLAY_SET_TARGETS);
+                values.addAll(SETTINGS);
+                return filter(values, args[1]);
+            }
             return filter(SETTINGS, args[1]);
+        }
+        if (sub.equals("set") && args.length == 3 && args[1].equalsIgnoreCase("leaderboard")) {
+            return filter(List.of("wins", "kills", "rounds"), args[2]);
+        }
+        if (sub.equals("set") && args.length == 3 && args[1].equalsIgnoreCase("leaderboardnpc")) {
+            return filter(List.of("winner", "1kill", "2kill", "3kill"), args[2]);
+        }
+        if (sub.equals("set") && args.length == 4 && args[1].equalsIgnoreCase("leaderboardnpc")) {
+            return filter(List.of("dancing", "still", "crouching"), args[3]);
+        }
+        if (sub.equals("set") && args.length >= 4
+                && (args[1].equalsIgnoreCase("leaderboard")
+                || (args[1].equalsIgnoreCase("leaderboardnpc") && args.length >= 5))) {
+            return filter(List.of("~"), args[args.length - 1]);
         }
         if (sub.equals("bypass") && args.length == 2) {
             return filter(List.of("0.25", "0.5", "1", "2", "clear"), args[1]);

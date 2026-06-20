@@ -15,6 +15,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
     private ArenaService arenaService;
     private GameManager gameManager;
     private LeaderboardManager leaderboardManager;
+    private CelebrationNpcManager celebrationNpcManager;
     private ArenaLocationCache arenaLocationCache;
     private long lastConfigModified = 0;
 
@@ -32,6 +33,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
         arenaService = new ArenaService(this, arenaStore);
         gameManager = new GameManager(this, arenaService, arenaStore);
         leaderboardManager = new LeaderboardManager(this);
+        celebrationNpcManager = new CelebrationNpcManager(this);
         arenaLocationCache = new ArenaLocationCache(this);
 
         // Register the command and listeners first so they always work, even if the
@@ -62,14 +64,16 @@ public final class LavaRisingPlugin extends JavaPlugin {
         } catch (Throwable t) {
             getLogger().warning("[LavaRising] Lobby dimension setup failed; plugin stays enabled. " + t);
         }
+        leaderboardManager.reloadLeaderboards();
+        celebrationNpcManager.loadConfig();
 
-        logGame("Enabled LavaRising 2.5.31. Lobby dimension=" + settings.lobby().dimensionKey()
+        logGame("Enabled LavaRising 2.7.0. Lobby dimension=" + settings.lobby().dimensionKey()
                 + ", minPlayers=" + settings.start().minPlayers() + ".");
     }
 
     private void startPlayerCountActionBar() {
         getServer().getScheduler().runTaskTimer(this, () -> {
-            if (!settings.start().showPlayerCountActionBar() || !gameManager.isWaiting()) {
+            if (!settings.start().showPlayerCountActionBar() || !gameManager.isWaiting() || gameManager.isVoting()) {
                 return;
             }
             List<org.bukkit.entity.Player> lobbyPlayers = gameManager.lobbyPlayers();
@@ -104,6 +108,12 @@ public final class LavaRisingPlugin extends JavaPlugin {
         if (gameManager != null && !gameManager.isWaiting()) {
             gameManager.stopRound(false);
         }
+        if (leaderboardManager != null) {
+            leaderboardManager.removeDisplay();
+        }
+        if (celebrationNpcManager != null) {
+            celebrationNpcManager.removeActiveNpcs();
+        }
         // Release any lingering async arena-search chunk tickets so a hot reload (where the
         // world stays loaded) can't orphan chunks pinned against this plugin instance.
         if (arenaService != null) {
@@ -120,6 +130,9 @@ public final class LavaRisingPlugin extends JavaPlugin {
         settings = LavaConfig.load(getConfig());
         if (gamemodeService != null) {
             gamemodeService.load();
+        }
+        if (celebrationNpcManager != null) {
+            celebrationNpcManager.loadConfig();
         }
         if (lobbyWorldService != null) {
             try {
@@ -153,6 +166,10 @@ public final class LavaRisingPlugin extends JavaPlugin {
 
     public LeaderboardManager leaderboard() {
         return leaderboardManager;
+    }
+
+    public CelebrationNpcManager celebrationNpcs() {
+        return celebrationNpcManager;
     }
 
     public ArenaLocationCache arenaLocationCache() {
