@@ -12,20 +12,20 @@ lobby:
   world: lobby
   namespace: cr_lava
   # Spawn point inside the lobby dimension. Set with /lava setlobby (stand where you want it).
-  configured: false
-  x: 0.5
+  configured: true
+  x: 0.4254778068551201
   y: 65.0
-  z: 0.5
-  yaw: 0.0
-  pitch: 0.0
+  z: 0.46468658881809477
+  yaw: -89.849785
+  pitch: -1.9500185
 
 start:
   minPlayers: 2
   publicStartWhenNoAdminOnline: true
-  countdownSeconds: 10
+  countdownSeconds: 5
   # When true, /lava start opens a gamemode vote; voteSeconds is how long it stays open.
   gamemodeVote: true
-  voteSeconds: 15
+  voteSeconds: 10
 
 round:
   world: world
@@ -37,9 +37,9 @@ round:
   pvpEnableY: 60
   # Difficulty follows PVP: peaceful while PVP is off, the combat difficulty once PVP turns on.
   countdownDifficulty: PEACEFUL
-  surfaceDifficulty: EASY
+  surfaceDifficulty: HARD
   giveBlocks: true
-  blockGiveRate: 16
+  blockGiveRate: 1
   maxGivenBlocks: 256
   defaultBlock: DIRT
   sandMayhemBlock: SAND
@@ -53,10 +53,10 @@ round:
   # Seconds per lava block for each phase. Change in-game with /lava set round.phase.<1-5> <seconds>.
   # 1: start->Y0, 2: Y0->Y60, 3: Y60->Y100, 4: Y100->deathmatch, 5: deathmatch->top.
   phase:
-    '1': 2.0
-    '2': 2.0
+    '1': 6.0
+    '2': 3.0
     '3': 1.0
-    '4': 1.0
+    '4': 0.5
     '5': 10.0
 
 deathmatch:
@@ -85,23 +85,23 @@ arenaSelection:
   # ANY biome (useful on a pre-generated world where the biomeWhitelist list is ignored).
   biomeWhitelistEnabled: true
   biomeWhitelist:
-    - FOREST
-    - BIRCH_FOREST
-    - OLD_GROWTH_BIRCH_FOREST
-    - FLOWER_FOREST
-    - DARK_FOREST
-    - PLAINS
-    - SUNFLOWER_PLAINS
-    - SAVANNA
-    - SAVANNA_PLATEAU
-    - TAIGA
-    - OLD_GROWTH_PINE_TAIGA
-    - OLD_GROWTH_SPRUCE_TAIGA
-    - SPARSE_JUNGLE
-    - JUNGLE
-    - CHERRY_GROVE
-    - MEADOW
-    - WINDSWEPT_FOREST
+  - FOREST
+  - BIRCH_FOREST
+  - OLD_GROWTH_BIRCH_FOREST
+  - FLOWER_FOREST
+  - DARK_FOREST
+  - PLAINS
+  - SUNFLOWER_PLAINS
+  - SAVANNA
+  - SAVANNA_PLATEAU
+  - TAIGA
+  - OLD_GROWTH_PINE_TAIGA
+  - OLD_GROWTH_SPRUCE_TAIGA
+  - SPARSE_JUNGLE
+  - JUNGLE
+  - CHERRY_GROVE
+  - MEADOW
+  - WINDSWEPT_FOREST
 
 performance:
   forceLoadArenaChunks: true
@@ -116,4 +116,4 @@ buildLimits:
   enabled: true
   lockY: 160
   unlockWhenLavaY: 60
-  warningY: 200
+  warningY: 159
