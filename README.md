@@ -1,40 +1,252 @@
 # LavaRising 2.7.5
 
-Rebuilt Paper `26.1.2` lava rising plugin.
+A Paper `26.1.2` lava rising minigame plugin with lobby flow, fresh arena search, gamemode voting, DecentHolograms leaderboards, FancyNpcs celebration NPCs, and configurable round pacing.
 
-## Layout
+## Dependencies
 
-- `../v1` contains the archived 1.x project.
-- `v2` contains the rebuilt 2.7.5 project.
+Install these server plugins before starting LavaRising:
 
-## Commands
+| Dependency | Required | Used for | Link |
+| --- | --- | --- | --- |
+| Paper `26.1.2` | Yes | Server runtime | [Paper downloads](https://papermc.io/downloads/paper) |
+| DecentHolograms `2.10.0+` | Yes | Wins, kills, and rounds leaderboards | [SpigotMC](https://www.spigotmc.org/resources/decentholograms-1-8-26-1-2-papi-support-no-dependencies.96927/) / [Modrinth](https://modrinth.com/project/w02MKsTg) / [Wiki](https://wiki.decentholograms.eu/) |
+| FancyNpcs `2.10.0+` | Yes | Winner and top-killer celebration NPCs | [Modrinth](https://modrinth.com/project/EeyAn23L) |
+| Geyser + Floodgate | Optional | Bedrock-player detection for the low-gravity fallback | [GeyserMC downloads](https://geysermc.org/download/) / [Floodgate setup](https://geysermc.org/wiki/floodgate/setup/) |
+
+Floodgate is optional, but if you want Bedrock low-gravity detection, Floodgate must be available to the backend server running LavaRising.
+
+## Installation
+
+1. Put `LavaRising-2.7.5-paper26.1.2.jar` in your server `plugins` folder.
+2. Put DecentHolograms and FancyNpcs in the same `plugins` folder.
+3. Start the server once so LavaRising creates its config files.
+4. Build your lobby in the generated lobby dimension.
+5. Stand at the lobby spawn and run `/lava setlobby`.
+6. Optional: stand at the celebration spot and run `/lava setcelebration`.
+7. Optional: place leaderboards and celebration NPC slots with the commands below.
+
+## Permissions
+
+| Permission | Default | Meaning |
+| --- | --- | --- |
+| `lavarising.start` | Everyone | Allows `/start` when no admin is online and public starts are enabled. |
+| `lavarising.admin` | OP | Allows all admin commands. |
+
+Admins are players who are OP or have `lavarising.admin`.
+
+## Player Commands
 
 ```text
+/start
+/start <gamemode>
 /lava start
+```
+
+`/start` is a shortcut for `/lava start`. If gamemode voting is enabled, `/lava start` opens the vote menu. Admins can use `/lava start <gamemode>` to force a mode.
+
+When no admin is online, the lobby action bar shows:
+
+```text
+Players: #/# | do '/start'!
+```
+
+When an admin is online, the lobby player-count action bar is hidden for stream mode.
+
+## Admin Commands
+
+```text
+/lava start [gamemode]
 /lava stop
 /lava reset
 /lava status
 /lava bypass [seconds|clear]
-/lava revive <player> [targetPlayer]
+/lava revive <player|@a|@r|@s|@p> [anchor]
 /lava setlobby
-/lava get <config.path>
-/lava set <config.path> <value>
+/lava setcelebration
+/lava hideNPC
 /lava reload
 ```
+
+| Command | What it does |
+| --- | --- |
+| `/lava start [gamemode]` | Starts the vote or forces a gamemode if one is provided. |
+| `/lava stop` | Stops the current round and sends players back to lobby. |
+| `/lava reset` | Stops and resets the current round. |
+| `/lava status` | Shows plugin version, state, lobby, game world, lava Y, PVP, and speed. |
+| `/lava bypass [seconds\|clear]` | Overrides lava speed. Example: `/lava bypass 0.25`. |
+| `/lava revive <player|selector> [anchor]` | Revives a player, optionally onto an alive anchor player. |
+| `/lava setlobby` | Saves your current location and facing direction as the lobby spawn. |
+| `/lava setcelebration` | Saves your current location and facing direction as the post-round celebration spawn. |
+| `/lava hideNPC` | Hides current LavaRising celebration NPCs, even when `keepCelebrationNPC` is true. |
+| `/lava reload` | Reloads config, gamemode files, and celebration NPC placements. |
+
+## Config Commands
+
+```text
+/lava get <config.path>
+/lava set <config.path> <value>
+```
+
+Examples:
+
+```text
+/lava get round.phase.3
+/lava set round.phase.3 1.0
+/lava set round.milestones.y60 &a&lY=60 &aPVP is now ON!{rate}
+/lava set celebration.keepCelebrationNPC true
+```
+
+Useful config paths:
+
+```text
+start.minPlayers
+start.countdownSeconds
+start.gamemodeVote
+start.voteSeconds
+round.giveBlocks
+round.blockGiveRate
+round.maxGivenBlocks
+round.phase.1
+round.phase.2
+round.phase.3
+round.phase.4
+round.phase.5
+round.milestones.y0
+round.milestones.y60
+round.milestones.y100
+round.milestones.deathmatch
+deathmatch.borderRadius
+deathmatch.borderShrinkSeconds
+celebration.seconds
+celebration.lobbyCelebration
+celebration.keepCelebrationNPC
+celebration.world
+celebration.x
+celebration.y
+celebration.z
+celebration.yaw
+celebration.pitch
+```
+
+## Leaderboards
+
+Leaderboards use DecentHolograms.
+
+```text
+/lava setleaderboard <wins|kills|rounds>
+/lava set leaderboard <wins|kills|rounds> [x y z]
+/lava leaderboard list
+/lava leaderboard add <wins|kills|rounds>
+/lava leaderboard clear
+/lava leaderboard set <player> <wins|kills|rounds> <amount>
+```
+
+Use `/lava setleaderboard <type>` while standing at the desired hologram location, or use `/lava set leaderboard <type> [x y z]` for explicit coordinates. Coordinates support `~`, `~1`, and absolute numbers.
+
+## Celebration NPCs
+
+Celebration NPCs use FancyNpcs. They appear at the configured slots during the winner celebration and use the winning player or top killers' skins.
+
+```text
+/lava set leaderboardnpc <winner|1kill|2kill|3kill> <dancing|still|crouching> [x y z]
+/lava hideNPC
+```
+
+NPC modes:
+
+| Mode | Behavior |
+| --- | --- |
+| `dancing` | Alternates crouching and punching. |
+| `still` | Stands still. |
+| `crouching` | Stays crouched. |
+
+Set `celebration.keepCelebrationNPC: true` to keep celebration NPCs visible until the next celebration replaces them. Set it to `false` to remove them after the celebration timer. `/lava hideNPC` always hides the current LavaRising celebration NPCs. Celebration NPCs are also hidden on server restart/shutdown.
+
+## Gamemodes
+
+Gamemode files live in:
+
+```text
+plugins/LavaRising/gamemodes/<mode>.yml
+```
+
+Current gamemode ids:
+
+```text
+classic
+lucky-lava-rush
+hardcore-massacre
+range-rampage
+sand-mayhem
+tiny
+low-gravity
+juggernaut
+team-chaos
+```
+
+Each gamemode file can control whether the mode is enabled, its display name/color/icon, description, building block, whether free building blocks are given, and mode-specific mechanics.
+
+No-block rounds announce:
+
+```text
+NO BLOCKS ARE GIVEN THIS ROUND, GATHER YOUR OWN!
+```
+
+## Round Flow
+
+- Players join the lobby while no round is active.
+- `/lava start` opens a gamemode vote unless voting is disabled or an admin forces a mode.
+- The plugin searches for a fresh arena and shows `[ searching... ]` in the action bar.
+- Once an arena is found, it shows `[ found! ]`, teleports participants, and starts the countdown.
+- Lava rises through five configurable speed phases: `round.phase.1` through `round.phase.5`.
+- PVP turns on at `round.pvpEnableY`.
+- Deathmatch starts at `round.deathmatchStartY`.
+- The winner celebration runs at the configured celebration location.
+- Players return to lobby after cleanup.
+
+## Milestone Messages
+
+Milestone chat messages are configurable in `config.yml`:
+
+```yaml
+round:
+  milestones:
+    y0: "{white}{bold}Y=0 {gray}Lava is rising out of the caves.{rate}"
+    y60: "{green}{bold}Y=60 {green}Lava reached the surface - PVP is now ON!{rate}"
+    y100: "{red}{bold}Y=100 {gray}Lava is climbing into the sky.{rate}"
+    deathmatch: "{dark_red}{bold}DEATHMATCH {red}The border is closing in!"
+```
+
+Placeholders:
+
+| Placeholder | Meaning |
+| --- | --- |
+| `{rate}` | Adds the current phase rate, like `(1 block / 3s)`. |
+| `{speed}` | Raw phase speed in seconds. |
+| `{y}` | Milestone Y level. |
+
+Color tags include `{white}`, `{gray}`, `{dark_gray}`, `{green}`, `{red}`, `{dark_red}`, `{yellow}`, `{aqua}`, `{gold}`, `{bold}`, and `{reset}`. Regular `&` color codes also work.
+
+## Bedrock Low-Gravity Fallback
+
+Low Gravity includes an optional Bedrock fallback in `gamemodes/low-gravity.yml`:
+
+```yaml
+bedrockFallback:
+  enabled: true
+  jumpBoostLevel: 3
+  slowFallingLevel: 1
+  maxFallSpeed: 0.12
+  velocityIntervalTicks: 2
+```
+
+When Floodgate is present, LavaRising detects Bedrock players and applies potion/velocity help so low gravity feels closer to Java behavior.
 
 ## Notes
 
 - Runtime arena history is stored in `data.yml`.
-- Config is grouped by lobby, start, round, lava, deathmatch, celebration, arena selection, performance, and build limits.
-- The lobby is a dedicated, EMPTY void dimension (default key `cr_lava:lobby`), separate from the arena world. No platform is generated — build your own spawn in the dimension, stand on it, and run `/lava setlobby`. Until a spawn is set, players use the arena world spawn so nobody drops into the void. Namespaces are lowercase, so `CR_Lava` becomes `cr_lava`.
-- Players spawn in the lobby when they join while no round is running, and are sent back there when a round ends.
-- Rounds use `round.world` by default, usually `world`. When `/lava start` runs, every online non-spectator joins the round.
-- `/lava start` opens a **gamemode vote** (a chest GUI; players click to vote, highest wins, ties broken randomly, Classic is the fallback). `/lava start <gamemode>` skips the vote and forces a mode (admin only). Toggle/duration via `start.gamemodeVote` and `start.voteSeconds`. Modes: `classic`, `lucky-lava-rush`, `hardcore-massacre`, `range-rampage`, `sand-mayhem`.
-- Each gamemode has its own file under `plugins/LavaRising/gamemodes/<mode>.yml` — enable/disable, display name/color/icon, description, and per-mode mechanics (lucky-item pool & interval, punch bow & arrows-per-kill, sand/village, blocks given, etc.).
-- Difficulty follows PVP: peaceful while PVP is off (`round.countdownDifficulty`), the combat difficulty once PVP turns on (`round.surfaceDifficulty`, default easy). PVP enables when lava reaches `round.pvpEnableY`, default `60`.
-- Lava rises through five phases, each with its own speed set via `round.phase.<1-5>` (`/lava set round.phase.3 1.0`). Entering a phase shows a "PHASE N" message and plays a distinct sound (Warden roar at Y0, Wither at Y60, Ender Dragon at Y100, Sculk shriek at deathmatch). Phase messages follow `round.milestoneMessages`; phase sounds follow `round.sounds`. The action bar shows only the lava Y level and PVP ON/OFF.
-- During the winner celebration everyone (winner and spectators) is invulnerable with fire resistance, so no one can die.
-- Any `/lava bypass <seconds>` fills each lava layer instantly so the chosen speed is exact.
-- Deathmatch starts when lava reaches `round.deathmatchStartY` and lava continues rising to `round.maxLavaY`.
+- Leaderboard data is stored by LavaRising and displayed through DecentHolograms.
+- Celebration NPC placements are stored in `celebration-npcs.yml`.
+- The lobby is a dedicated empty dimension by default. Build your own lobby and run `/lava setlobby`.
 - Dropped-item clearing on lava rise is disabled by default.
-- Speeds at or below `performance.fastLavaSpeedThreshold` use `performance.fastLavaChunksPerTick` so `/lava bypass 0.1` is not capped by normal anti-lag batching.
+- Fast lava speeds use the performance settings in `config.yml` so bypass speeds are not capped by normal lava batching.
