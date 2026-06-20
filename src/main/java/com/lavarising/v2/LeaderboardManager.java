@@ -6,6 +6,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.ArmorStand;
@@ -180,6 +181,27 @@ public class LeaderboardManager {
         saveConfig();
         plugin.logGame("Added leaderboard (" + type.displayName() + ") at " + location.getX() + "," + location.getY() + "," + location.getZ());
         updateDisplay();
+    }
+
+    public void listLeaderboards(CommandSender sender) {
+        if (leaderboards.isEmpty()) {
+            sender.sendMessage(ChatColor.YELLOW + "No leaderboards exist.");
+            return;
+        }
+        sender.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD + "=== Leaderboards ===");
+        int index = 1;
+        for (Map.Entry<Location, LeaderboardType> entry : leaderboards.entrySet()) {
+            Location loc = entry.getKey();
+            LeaderboardType type = entry.getValue();
+            World world = loc.getWorld();
+            String worldName = world != null ? world.getName() : "unknown";
+            sender.sendMessage(ChatColor.YELLOW + "#" + index + " " + ChatColor.WHITE + type.displayName()
+                    + ChatColor.GRAY + " at " + ChatColor.AQUA + worldName
+                    + ChatColor.GRAY + " (" + ChatColor.WHITE
+                    + (int)loc.getX() + ", " + (int)loc.getY() + ", " + (int)loc.getZ()
+                    + ChatColor.GRAY + ")");
+            index++;
+        }
     }
 
     public void recordPlayerRound(UUID playerUuid, String playerName) {

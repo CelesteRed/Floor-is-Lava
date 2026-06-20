@@ -351,6 +351,12 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
+        // /lava leaderboard list
+        if (args.length >= 2 && args[1].equalsIgnoreCase("list")) {
+            plugin.leaderboard().listLeaderboards(sender);
+            return;
+        }
+
         // /lava leaderboard clear
         if (args.length >= 2 && args[1].equalsIgnoreCase("clear")) {
             plugin.leaderboard().clearLeaderboard();
@@ -383,8 +389,9 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         // /lava leaderboard set <player> <stat> <amount>
         if (args.length < 5) {
             sender.sendMessage(ChatColor.RED + "Usage:");
-            sender.sendMessage(ChatColor.RED + "  /lava leaderboard clear");
+            sender.sendMessage(ChatColor.RED + "  /lava leaderboard list");
             sender.sendMessage(ChatColor.RED + "  /lava leaderboard add <wins|kills|rounds>");
+            sender.sendMessage(ChatColor.RED + "  /lava leaderboard clear");
             sender.sendMessage(ChatColor.RED + "  /lava leaderboard set <player> <stat> <amount>");
             sender.sendMessage(ChatColor.YELLOW + "Example: /lava leaderboard add wins");
             sender.sendMessage(ChatColor.YELLOW + "Example: /lava leaderboard set PlayerName wins 5");
@@ -588,7 +595,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         }
         if (sub.equals("leaderboard")) {
             if (args.length == 2) {
-                return filter(List.of("clear", "add", "set"), args[1]);
+                return filter(List.of("list", "add", "clear", "set"), args[1]);
             }
             if (args.length == 3 && args[1].equalsIgnoreCase("add")) {
                 return filter(List.of("wins", "kills", "rounds"), args[2]);
