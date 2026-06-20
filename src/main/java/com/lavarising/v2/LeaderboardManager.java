@@ -182,6 +182,7 @@ public class LeaderboardManager {
             stand.setCustomNameVisible(true);
             stand.setInvulnerable(true);
             stand.setVisible(false);
+            stand.setGravity(false);
         });
         displayHolograms.add(titleStand);
         displayLoc.add(0, -0.3, 0);
@@ -205,6 +206,7 @@ public class LeaderboardManager {
                 stand.setCustomNameVisible(true);
                 stand.setInvulnerable(true);
                 stand.setVisible(false);
+                stand.setGravity(false);
             });
             displayHolograms.add(playerStand);
             displayLoc.add(0, -0.3, 0);

@@ -18,7 +18,7 @@ import org.bukkit.entity.Player;
 
 public final class LavaCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
-            "start", "stop", "reset", "status", "bypass", "revive", "setlobby", "setleaderboard", "set", "get", "reload", "help");
+            "start", "stop", "reset", "status", "bypass", "revive", "setlobby", "setleaderboard", "leaderboard", "set", "get", "reload", "help");
     private static final List<String> SETTINGS = List.of(
             "logging.console",
             "lobby.world",
@@ -82,6 +82,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             case "revive" -> handleRevive(sender, args);
             case "setlobby" -> handleSetLobby(sender, args);
             case "setleaderboard" -> handleSetLeaderboard(sender, args);
+            case "leaderboard" -> handleLeaderboardTest(sender, args);
             case "set" -> handleSet(sender, args);
             case "get" -> handleGet(sender, args);
             case "reload" -> handleReload(sender);
@@ -343,6 +344,58 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
                 + formatCoordinate(location.getY()) + ", "
                 + formatCoordinate(location.getZ())
                 + ChatColor.YELLOW + ".");
+    }
+
+    private void handleLeaderboardTest(CommandSender sender, String[] args) {
+        if (!requireAdmin(sender)) {
+            return;
+        }
+        if (args.length < 4) {
+            sender.sendMessage(ChatColor.RED + "Usage: /lava leaderboard set <player> <stat> <amount>");
+            sender.sendMessage(ChatColor.RED + "Stats: wins, kills, rounds");
+            sender.sendMessage(ChatColor.YELLOW + "Example: /lava leaderboard set PlayerName wins 5");
+            return;
+        }
+
+        String playerName = args[2];
+        String statType = args[3].toLowerCase(Locale.ROOT);
+        int amount;
+        try {
+            amount = Integer.parseInt(args[4]);
+        } catch (NumberFormatException e) {
+            sender.sendMessage(ChatColor.RED + "Amount must be a number, got: " + args[4]);
+            return;
+        }
+
+        org.bukkit.entity.Player target = Bukkit.getPlayerExact(playerName);
+        if (target == null) {
+            sender.sendMessage(ChatColor.RED + "Player not found: " + playerName);
+            return;
+        }
+
+        switch (statType) {
+            case "wins" -> {
+                plugin.leaderboard().recordPlayerWin(target.getUniqueId(), target.getName());
+                for (int i = 1; i < amount; i++) {
+                    plugin.leaderboard().recordPlayerWin(target.getUniqueId(), target.getName());
+                }
+                sender.sendMessage(ChatColor.YELLOW + "Set " + target.getName() + "'s wins to " + amount);
+            }
+            case "kills" -> {
+                plugin.leaderboard().recordPlayerKills(target.getUniqueId(), target.getName(), amount);
+                sender.sendMessage(ChatColor.YELLOW + "Set " + target.getName() + "'s kills to " + amount);
+            }
+            case "rounds" -> {
+                for (int i = 0; i < amount; i++) {
+                    plugin.leaderboard().recordPlayerRound(target.getUniqueId(), target.getName());
+                }
+                sender.sendMessage(ChatColor.YELLOW + "Set " + target.getName() + "'s rounds to " + amount);
+            }
+            default -> sender.sendMessage(ChatColor.RED + "Unknown stat type: " + statType + ". Use: wins, kills, rounds");
+        }
+
+        plugin.leaderboard().updateDisplay();
+        plugin.logGame("Admin " + sender.getName() + " set " + target.getName() + "'s " + statType + " to " + amount);
     }
 
     private void handleSet(CommandSender sender, String[] args) {
