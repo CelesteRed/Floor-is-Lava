@@ -1,5 +1,6 @@
 package com.lavarising.v2;
 
+import java.io.File;
 import java.util.List;
 import org.bukkit.ChatColor;
 import org.bukkit.World;
@@ -14,6 +15,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
     private ArenaService arenaService;
     private GameManager gameManager;
     private LeaderboardManager leaderboardManager;
+    private long lastConfigModified = 0;
 
     @Override
     public void onEnable() {
@@ -49,6 +51,9 @@ public final class LavaRisingPlugin extends JavaPlugin {
         // Start the player count action bar
         startPlayerCountActionBar();
 
+        // Start auto-reload for config changes
+        startAutoReloadConfig();
+
         // World creation must never disable the plugin; do it last and swallow any failure.
         try {
             lobbyWorldService.ensureLobbyWorld();
@@ -71,6 +76,23 @@ public final class LavaRisingPlugin extends JavaPlugin {
             String message = ChatColor.AQUA + "Players: " + ChatColor.WHITE + current + ChatColor.DARK_GRAY + "/" + ChatColor.WHITE + needed;
             for (org.bukkit.entity.Player player : lobbyPlayers) {
                 player.sendActionBar(message);
+            }
+        }, 0L, 20L);
+    }
+
+    private void startAutoReloadConfig() {
+        java.io.File configFile = new java.io.File(getDataFolder(), "config.yml");
+        lastConfigModified = configFile.lastModified();
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (!getConfig().getBoolean("autoReloadConfig", true)) {
+                return;
+            }
+            long currentModified = configFile.lastModified();
+            if (currentModified > lastConfigModified) {
+                lastConfigModified = currentModified;
+                logGame("Config file changed, reloading automatically...");
+                reloadSettings();
+                logGame("Config auto-reloaded successfully.");
             }
         }, 0L, 20L);
     }

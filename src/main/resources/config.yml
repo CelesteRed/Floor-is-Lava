@@ -3,6 +3,9 @@ configVersion: 9
 logging:
   console: true
 
+# Auto-reload config.yml when file is modified (without server restart)
+autoReloadConfig: true
+
 # The lobby is a dedicated, EMPTY void dimension (default key cr_lava:lobby), separate from the
 # arena world. No platform is generated - build your own spawn in the dimension, stand on it, and
 # run /lava setlobby. Players spawn here when they join while no round is running and after rounds.
