@@ -27,5 +27,11 @@
             <version>26.1.2.build.69-stable</version>
             <scope>provided</scope>
         </dependency>
+        <dependency>
+            <groupId>eu.decentsoftware</groupId>
+            <artifactId>decentholograms</artifactId>
+            <version>3.2.10</version>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 </project>
