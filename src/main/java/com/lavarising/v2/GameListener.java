@@ -59,6 +59,10 @@ public final class GameListener implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        // Clear inventory and ender chest on join
+        player.getInventory().clear();
+        player.getEnderChest().clear();
+        player.updateInventory();
         // Delay so the player is fully loaded in before we assign them (dead/spectator),
         // otherwise the gamemode set may not stick and /lava revive can't find them.
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {

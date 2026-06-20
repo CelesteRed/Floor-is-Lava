@@ -141,6 +141,7 @@ public final class LuckyLootTable {
             case END_GATEWAY:
             case NETHER_PORTAL:
             case END_PORTAL:
+            case ENDER_CHEST:
                 return true;
             default:
                 return false;

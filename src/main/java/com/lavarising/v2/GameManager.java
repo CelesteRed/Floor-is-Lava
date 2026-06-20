@@ -1817,6 +1817,10 @@ public final class GameManager {
         plugin.logGame("State set to WAITING, calling finalLobbyCleanup...");
         finalLobbyCleanup();
 
+        // Wipe all ender chest data after game
+        plugin.logGame("Wiping all ender chest data...");
+        wipeEnderChests();
+
         // Track games and manage world resets
         int autoResetLimit = plugin.settings().autoResetWorldAfterGames();
         if (autoResetLimit > 0) {
@@ -1884,6 +1888,12 @@ public final class GameManager {
         }
 
         plugin.logGame("Deleted " + deleted + " region files from " + worldName);
+    }
+
+    private void wipeEnderChests() {
+        for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
+            player.getEnderChest().clear();
+        }
     }
 
     private void finalLobbyCleanup() {
