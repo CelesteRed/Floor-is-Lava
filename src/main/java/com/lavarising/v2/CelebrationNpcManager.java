@@ -130,6 +130,16 @@ public final class CelebrationNpcManager {
         activeNpcs.clear();
     }
 
+    public void hideCelebrationNpcs() {
+        removeActiveNpcs();
+        if (!Bukkit.getPluginManager().isPluginEnabled("FancyNpcs")) {
+            return;
+        }
+        for (CelebrationNpcSlot slot : CelebrationNpcSlot.values()) {
+            removeExistingNpc(npcName(slot));
+        }
+    }
+
     private void spawnSlot(CelebrationNpcSlot slot, PlayerResult result) {
         NpcPlacement placement = placements.get(slot);
         if (placement == null) {

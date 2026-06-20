@@ -21,3 +21,13 @@ attributes:
 
 # Drift down gently on top of the low gravity.
 slowFalling: true
+
+# Bedrock clients connected through Geyser/Floodgate may not honor Java gravity
+# attributes consistently, so this fallback uses potion effects plus a gentle
+# fall-speed cap only for Floodgate-detected Bedrock players.
+bedrockFallback:
+  enabled: true
+  jumpBoostLevel: 3
+  slowFallingLevel: 1
+  maxFallSpeed: 0.12
+  velocityIntervalTicks: 2

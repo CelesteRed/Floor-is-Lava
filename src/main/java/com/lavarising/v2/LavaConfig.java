@@ -5,6 +5,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.bukkit.Difficulty;
 import org.bukkit.Material;
@@ -94,6 +95,7 @@ public final class LavaConfig {
                 defaultBlock,
                 sandBlock,
                 config.getBoolean("round.milestoneMessages", true),
+                milestoneMessages(config),
                 config.getBoolean("round.sounds", true),
                 config.getBoolean("round.clearItemsOnLavaRise", false),
                 config.getBoolean("round.phaseTitles", true));
@@ -113,12 +115,24 @@ public final class LavaConfig {
                 clamp(config.getInt("deathmatch.borderShrinkSeconds", 300), 1, 3600),
                 config.getBoolean("deathmatch.borderDamage", true));
 
+        String celebrationWorld = config.getString("celebration.world", lobby.world());
+        if (celebrationWorld == null || celebrationWorld.isBlank()) {
+            celebrationWorld = lobby.world();
+        }
         Celebration celebration = new Celebration(
                 clamp(config.getInt("celebration.seconds", 15), 1, 120),
                 clamp(config.getInt("celebration.fireworkIntervalTicks", 20), 1, 200),
                 clamp(config.getInt("celebration.minFireworks", 1), 1, 8),
                 clamp(config.getInt("celebration.maxFireworks", 3), 1, 32),
-                config.getBoolean("celebration.lobbyCelebration", true));
+                config.getBoolean("celebration.lobbyCelebration", true),
+                config.getBoolean("celebration.keepCelebrationNPC", false),
+                celebrationWorld,
+                config.getBoolean("celebration.configured", false),
+                config.getDouble("celebration.x", lobby.x()),
+                config.getDouble("celebration.y", lobby.y()),
+                config.getDouble("celebration.z", lobby.z()),
+                (float) config.getDouble("celebration.yaw", lobby.yaw()),
+                (float) config.getDouble("celebration.pitch", lobby.pitch()));
 
         ArenaSelectionSettings arenaSelection = new ArenaSelectionSettings(
                 clamp(config.getInt("arenaSelection.minDistanceFromLobby", 512), 0, 50000),
@@ -262,6 +276,19 @@ public final class LavaConfig {
         return Set.copyOf(parsed);
     }
 
+    private static Map<LavaPhase, String> milestoneMessages(FileConfiguration config) {
+        EnumMap<LavaPhase, String> messages = new EnumMap<>(LavaPhase.class);
+        messages.put(LavaPhase.Y0_TO_Y60, config.getString("round.milestones.y0",
+                "{white}{bold}Y=0 {gray}Lava is rising out of the caves.{rate}"));
+        messages.put(LavaPhase.Y60_TO_Y100, config.getString("round.milestones.y60",
+                "{green}{bold}Y=60 {green}Lava reached the surface - PVP is now ON!{rate}"));
+        messages.put(LavaPhase.Y100_TO_DEATHMATCH, config.getString("round.milestones.y100",
+                "{red}{bold}Y=100 {gray}Lava is climbing into the sky.{rate}"));
+        messages.put(LavaPhase.DEATHMATCH_TO_TOP, config.getString("round.milestones.deathmatch",
+                "{dark_red}{bold}DEATHMATCH {red}The border is closing in!"));
+        return Map.copyOf(messages);
+    }
+
     public record Lobby(String world,
                         String namespace,
                         double x,
@@ -298,6 +325,7 @@ public final class LavaConfig {
                         Material defaultBlock,
                         Material sandMayhemBlock,
                         boolean milestoneMessages,
+                        Map<LavaPhase, String> milestoneMessageTemplates,
                         boolean sounds,
                         boolean clearItemsOnLavaRise,
                         boolean phaseTitles) {
@@ -309,11 +337,22 @@ public final class LavaConfig {
         }
     }
 
-    public record Celebration(int seconds, int fireworkIntervalTicks, int minFireworks, int maxFireworks,
-            boolean lobbyCelebration) {
+    public record Celebration(int seconds,
+                              int fireworkIntervalTicks,
+                              int minFireworks,
+                              int maxFireworks,
+                              boolean lobbyCelebration,
+                              boolean keepCelebrationNPC,
+                              String world,
+                              boolean configured,
+                              double x,
+                              double y,
+                              double z,
+                              float yaw,
+                              float pitch) {
         Celebration normalized() {
             return new Celebration(seconds, fireworkIntervalTicks, minFireworks, Math.max(minFireworks, maxFireworks),
-                    lobbyCelebration);
+                    lobbyCelebration, keepCelebrationNPC, world, configured, x, y, z, yaw, pitch);
         }
     }
 

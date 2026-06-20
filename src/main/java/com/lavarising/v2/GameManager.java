@@ -51,11 +51,13 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
+import org.bukkit.util.Vector;
 
 public final class GameManager {
     private final LavaRisingPlugin plugin;
     private final ArenaService arenaService;
     private final ArenaStore arenaStore;
+    private final BedrockPlayerDetector bedrockPlayerDetector;
     private final Random random = new Random();
     private final Set<UUID> activePlayers = new HashSet<>();
     private final Set<UUID> eliminatedPlayers = new HashSet<>();
@@ -101,6 +103,7 @@ public final class GameManager {
         this.plugin = plugin;
         this.arenaService = arenaService;
         this.arenaStore = arenaStore;
+        this.bedrockPlayerDetector = new BedrockPlayerDetector(plugin);
     }
 
     public GameState state() {
@@ -444,11 +447,13 @@ public final class GameManager {
         setupTeamChaos();
         teleportParticipants(world, participants, selection.center());
         stopSearchActionBar(true);
+        startBedrockLowGravityLoop();
         buildTeamChaosWall(world);
         broadcast(ChatColor.AQUA + "" + ChatColor.BOLD + "NEW ARENA "
                 + ChatColor.RESET + ChatColor.GRAY + "— " + ChatColor.WHITE
                 + capitalizeWords(selection.biome().name()) + ChatColor.DARK_GRAY + " (" + selection.source() + ")");
         announceGamemode(mode);
+        announceNoBlockRoundIfNeeded();
         scheduleCountdown();
         plugin.logGame("Round countdown started: mode=" + mode.id()
                 + ", participants=" + participants.size()
@@ -478,6 +483,7 @@ public final class GameManager {
             plugin.logGame("Restoring world state");
             restoreWorldState(world);
         }
+        cleanupCelebrationNpcs();
         plugin.logGame("Releasing force-loaded chunks");
         arenaService.releaseForceLoadedChunks(forceLoadedChunks);
         plugin.logGame("Cleaning up round memory");
@@ -1035,6 +1041,13 @@ public final class GameManager {
             player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, ticks, 0, false, false, false));
         }
         int jumpBoost = config.getInt("jumpBoostLevel", 0);
+        if (activeMode == GameModeType.LOW_GRAVITY && bedrockLowGravityFallbackEnabled()
+                && bedrockPlayerDetector.isBedrockPlayer(player)) {
+            jumpBoost = Math.max(jumpBoost, config.getInt("bedrockFallback.jumpBoostLevel", 3));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, ticks,
+                    Math.max(0, config.getInt("bedrockFallback.slowFallingLevel", 1) - 1),
+                    false, false, false));
+        }
         if (jumpBoost > 0) {
             player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ticks, jumpBoost - 1,
                     false, false, false));
@@ -1056,6 +1069,39 @@ public final class GameManager {
         // Generic per-gamemode attribute overrides from the config's "attributes:" section.
         resetConfiguredAttributes(player);
         applyConfiguredAttributes(player);
+    }
+
+    private boolean bedrockLowGravityFallbackEnabled() {
+        return plugin.gamemodes().settings(GameModeType.LOW_GRAVITY).config()
+                .getBoolean("bedrockFallback.enabled", true);
+    }
+
+    private void startBedrockLowGravityLoop() {
+        if (activeMode != GameModeType.LOW_GRAVITY || !bedrockLowGravityFallbackEnabled()) {
+            return;
+        }
+        var config = plugin.gamemodes().settings(GameModeType.LOW_GRAVITY).config();
+        double maxFallSpeed = -Math.abs(config.getDouble("bedrockFallback.maxFallSpeed", 0.12D));
+        BukkitTask task = new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (activeMode != GameModeType.LOW_GRAVITY || !isRoundActive()) {
+                    cancel();
+                    return;
+                }
+                for (Player player : alivePlayers()) {
+                    if (!bedrockPlayerDetector.isBedrockPlayer(player) || player.isOnGround()
+                            || player.isFlying() || player.isGliding()) {
+                        continue;
+                    }
+                    Vector velocity = player.getVelocity();
+                    if (velocity.getY() < maxFallSpeed) {
+                        player.setVelocity(velocity.setY(maxFallSpeed));
+                    }
+                }
+            }
+        }.runTaskTimer(plugin, 0L, Math.max(1L, config.getLong("bedrockFallback.velocityIntervalTicks", 2L)));
+        tasks.add(task);
     }
 
     private void clearGamemodeEffects(Player player) {
@@ -1157,6 +1203,22 @@ public final class GameManager {
             player.sendTitle(modeSettings.coloredName(), subtitle, 10, 60, 20);
         }
         plugin.logGame("Gamemode announced: " + mode.id() + ".");
+    }
+
+    private void announceNoBlockRoundIfNeeded() {
+        if (buildingBlocksGivenThisRound()) {
+            return;
+        }
+        broadcast(ChatColor.RED + "" + ChatColor.BOLD
+                + "NO BLOCKS ARE GIVEN THIS ROUND, GATHER YOUR OWN!");
+    }
+
+    private boolean buildingBlocksGivenThisRound() {
+        LavaConfig.Round round = plugin.settings().round();
+        return plugin.gamemodes().settings(activeMode).givesBuildingBlocks()
+                && round.giveBlocks()
+                && round.blockGiveRate() > 0
+                && round.maxGivenBlocks() > 0;
     }
 
     private void scheduleCountdown() {
@@ -1428,13 +1490,10 @@ public final class GameManager {
     }
 
     private void giveRoundBlocks() {
-        if (!plugin.gamemodes().settings(activeMode).givesBuildingBlocks()) {
+        if (!buildingBlocksGivenThisRound()) {
             return;
         }
         LavaConfig.Round round = plugin.settings().round();
-        if (!round.giveBlocks() || round.blockGiveRate() <= 0 || round.maxGivenBlocks() <= 0) {
-            return;
-        }
         int juggernautMultiplier = activeMode == GameModeType.JUGGERNAUT
                 ? Math.max(1, plugin.gamemodes().settings(activeMode).config().getInt("juggernautBlockMultiplier", 2))
                 : 1;
@@ -1588,17 +1647,37 @@ public final class GameManager {
 
     private String phaseChatMessage(LavaPhase phase, double speed) {
         String rate = ChatColor.DARK_GRAY + " (1 block / " + formatSeconds(speed) + "s)";
-        return switch (phase) {
-            case Y0_TO_Y60 -> ChatColor.WHITE + "" + ChatColor.BOLD + "Y=0 "
-                    + ChatColor.RESET + ChatColor.GRAY + "Lava is rising out of the caves." + rate;
-            case Y60_TO_Y100 -> ChatColor.GREEN + "" + ChatColor.BOLD + "Y=60 "
-                    + ChatColor.RESET + ChatColor.GREEN + "Lava reached the surface — PVP is now ON!" + rate;
-            case Y100_TO_DEATHMATCH -> ChatColor.RED + "" + ChatColor.BOLD + "Y=100 "
-                    + ChatColor.RESET + ChatColor.GRAY + "Lava is climbing into the sky." + rate;
-            case DEATHMATCH_TO_TOP -> ChatColor.DARK_RED + "" + ChatColor.BOLD + "DEATHMATCH "
-                    + ChatColor.RESET + ChatColor.RED + "The border is closing in!";
-            case START_TO_Y0 -> null;
+        String template = plugin.settings().round().milestoneMessageTemplates().get(phase);
+        if (template == null || template.isBlank()) {
+            return null;
+        }
+        String y = switch (phase) {
+            case Y0_TO_Y60 -> "0";
+            case Y60_TO_Y100 -> "60";
+            case Y100_TO_DEATHMATCH -> "100";
+            case DEATHMATCH_TO_TOP -> Integer.toString(plugin.settings().round().deathmatchStartY());
+            case START_TO_Y0 -> Integer.toString(plugin.settings().round().startLavaY());
         };
+        return colorTemplate(template)
+                .replace("{rate}", rate)
+                .replace("{speed}", formatSeconds(speed))
+                .replace("{y}", y);
+    }
+
+    private String colorTemplate(String template) {
+        String colored = template
+                .replace("{white}", ChatColor.WHITE.toString())
+                .replace("{gray}", ChatColor.GRAY.toString())
+                .replace("{dark_gray}", ChatColor.DARK_GRAY.toString())
+                .replace("{green}", ChatColor.GREEN.toString())
+                .replace("{red}", ChatColor.RED.toString())
+                .replace("{dark_red}", ChatColor.DARK_RED.toString())
+                .replace("{yellow}", ChatColor.YELLOW.toString())
+                .replace("{aqua}", ChatColor.AQUA.toString())
+                .replace("{gold}", ChatColor.GOLD.toString())
+                .replace("{bold}", ChatColor.BOLD.toString())
+                .replace("{reset}", ChatColor.RESET.toString());
+        return ChatColor.translateAlternateColorCodes('&', colored);
     }
 
     private Sound phaseSound(LavaPhase phase) {
@@ -1780,12 +1859,12 @@ public final class GameManager {
         // Celebrate up in the lobby, not down in the lava arena (configurable).
         if (plugin.settings().celebration().lobbyCelebration()) {
             plugin.logGame("  - Celebration in lobby enabled, teleporting");
-            Location lobby = arenaService.lobbyLocation();
-            if (lobby != null) {
-                plugin.logGame("  - Teleporting to: " + formatLocation(lobby));
-                player.teleport(lobby);
+            Location celebration = celebrationLocation();
+            if (celebration != null) {
+                plugin.logGame("  - Teleporting to: " + formatLocation(celebration));
+                player.teleport(celebration);
             } else {
-                plugin.logGame("  - Lobby location is null, cannot teleport");
+                plugin.logGame("  - Celebration location is null, cannot teleport");
             }
         }
         plugin.logGame("  - Saving flight state: allow=" + player.getAllowFlight() + ", flying=" + player.isFlying());
@@ -1802,6 +1881,23 @@ public final class GameManager {
         plugin.logGame("  - Applying celebration effects");
         applyCelebrationEffects(player);
         plugin.logGame("prepareCelebrationParticipant() complete");
+    }
+
+    private Location celebrationLocation() {
+        LavaConfig.Celebration celebration = plugin.settings().celebration();
+        if (celebration.configured()) {
+            World world = Bukkit.getWorld(celebration.world());
+            if (world == null && celebration.world().equals(plugin.settings().lobby().world())) {
+                world = arenaService.lobbyWorld();
+            }
+            if (world == null) {
+                plugin.logGame("celebrationLocation: configured world is not loaded: " + celebration.world());
+                return arenaService.lobbyLocation();
+            }
+            return new Location(world, celebration.x(), celebration.y(), celebration.z(),
+                    celebration.yaw(), celebration.pitch());
+        }
+        return arenaService.lobbyLocation();
     }
 
     private void startFireworkLoop(Player winner) {
@@ -1884,8 +1980,7 @@ public final class GameManager {
         stopTasks();
         World world = arenaService.mainWorld();
         plugin.logGame("World: " + (world != null ? world.getName() : "null"));
-        plugin.logGame("Removing celebration NPCs...");
-        plugin.celebrationNpcs().removeActiveNpcs();
+        cleanupCelebrationNpcs();
         if (world != null) {
             plugin.logGame("Restoring world state...");
             restoreWorldState(world);
@@ -1977,6 +2072,15 @@ public final class GameManager {
         for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
             player.getEnderChest().clear();
         }
+    }
+
+    private void cleanupCelebrationNpcs() {
+        if (plugin.settings().celebration().keepCelebrationNPC()) {
+            plugin.logGame("Keeping celebration NPCs until the next celebration replaces them.");
+            return;
+        }
+        plugin.logGame("Removing celebration NPCs...");
+        plugin.celebrationNpcs().removeActiveNpcs();
     }
 
     private void finalLobbyCleanup() {

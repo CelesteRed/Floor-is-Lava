@@ -19,7 +19,8 @@ import org.bukkit.entity.Player;
 
 public final class LavaCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
-            "start", "stop", "reset", "status", "bypass", "revive", "setlobby", "setleaderboard", "leaderboard", "set", "get", "reload", "help");
+            "start", "stop", "reset", "status", "bypass", "revive", "setlobby", "setcelebration", "hideNPC",
+            "setleaderboard", "leaderboard", "set", "get", "reload", "help");
     private static final List<String> SETTINGS = List.of(
             "logging.console",
             "lobby.world",
@@ -37,6 +38,10 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             "round.phase.4",
             "round.phase.5",
             "round.phaseTitles",
+            "round.milestones.y0",
+            "round.milestones.y60",
+            "round.milestones.y100",
+            "round.milestones.deathmatch",
             "round.blockGiveRate",
             "round.maxGivenBlocks",
             "round.sandMayhemChance",
@@ -44,6 +49,18 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             "deathmatch.borderRadius",
             "deathmatch.borderShrinkSeconds",
             "celebration.seconds",
+            "celebration.fireworkIntervalTicks",
+            "celebration.minFireworks",
+            "celebration.maxFireworks",
+            "celebration.lobbyCelebration",
+            "celebration.keepCelebrationNPC",
+            "celebration.configured",
+            "celebration.world",
+            "celebration.x",
+            "celebration.y",
+            "celebration.z",
+            "celebration.yaw",
+            "celebration.pitch",
             "performance.forceLoadArenaChunks",
             "performance.forceLoadedChunkRadius",
             "performance.lavaChunksPerTick",
@@ -85,6 +102,8 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             case "bypass" -> handleBypass(sender, args);
             case "revive" -> handleRevive(sender, args);
             case "setlobby" -> handleSetLobby(sender, args);
+            case "setcelebration" -> handleSetCelebration(sender);
+            case "hidenpc" -> handleHideNpc(sender);
             case "setleaderboard" -> handleSetLeaderboard(sender, args);
             case "leaderboard" -> handleLeaderboardTest(sender, args);
             case "set" -> handleSet(sender, args);
@@ -159,7 +178,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
 
     private void handleStatus(CommandSender sender) {
         LavaConfig.Lobby lobby = plugin.settings().lobby();
-        sender.sendMessage(ChatColor.YELLOW + "LavaRising 2.7.0");
+        sender.sendMessage(ChatColor.YELLOW + "LavaRising 2.7.5");
         sender.sendMessage(ChatColor.GRAY + "State: " + ChatColor.WHITE + plugin.game().state());
         sender.sendMessage(ChatColor.GRAY + "Lobby dimension: " + ChatColor.WHITE + lobby.dimensionKey()
                 + ChatColor.GRAY + " spawn " + ChatColor.WHITE
@@ -317,6 +336,49 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
                 + lobby.dimensionKey() + " " + formatCoordinate(lobby.x()) + ", "
                 + formatCoordinate(lobby.y()) + ", " + formatCoordinate(lobby.z())
                 + ChatColor.YELLOW + ". Players spawn here on join (no round) and after rounds.");
+    }
+
+    private void handleSetCelebration(CommandSender sender) {
+        if (!requireAdmin(sender)) {
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(ChatColor.RED + "Stand at the celebration spot and run /lava setcelebration.");
+            return;
+        }
+
+        Location location = player.getLocation();
+        World world = location.getWorld();
+        String worldName = world == null ? plugin.settings().lobby().world() : world.getName();
+        plugin.getConfig().set("celebration.lobbyCelebration", true);
+        plugin.getConfig().set("celebration.configured", true);
+        plugin.getConfig().set("celebration.world", worldName);
+        plugin.getConfig().set("celebration.x", location.getX());
+        plugin.getConfig().set("celebration.y", location.getY());
+        plugin.getConfig().set("celebration.z", location.getZ());
+        plugin.getConfig().set("celebration.yaw", location.getYaw());
+        plugin.getConfig().set("celebration.pitch", location.getPitch());
+        plugin.saveConfig();
+        plugin.reloadSettings();
+
+        LavaConfig.Celebration celebration = plugin.settings().celebration();
+        sender.sendMessage(ChatColor.YELLOW + "Celebration spawn set to " + ChatColor.WHITE
+                + celebration.world() + " "
+                + formatCoordinate(celebration.x()) + ", "
+                + formatCoordinate(celebration.y()) + ", "
+                + formatCoordinate(celebration.z())
+                + ChatColor.YELLOW + ". Players will face yaw " + ChatColor.WHITE
+                + formatCoordinate(celebration.yaw()) + ChatColor.YELLOW + ", pitch " + ChatColor.WHITE
+                + formatCoordinate(celebration.pitch()) + ChatColor.YELLOW + " during the celebration.");
+    }
+
+    private void handleHideNpc(CommandSender sender) {
+        if (!requireAdmin(sender)) {
+            return;
+        }
+        plugin.celebrationNpcs().hideCelebrationNpcs();
+        sender.sendMessage(ChatColor.YELLOW + "Celebration NPCs hidden.");
+        plugin.logGame("Admin " + sender.getName() + " hid celebration NPCs.");
     }
 
     private void handleSetLeaderboard(CommandSender sender, String[] args) {
@@ -662,6 +724,10 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
                 + " - override lava speed");
         sender.sendMessage(ChatColor.GRAY + "/lava setlobby" + ChatColor.DARK_GRAY
                 + " - set the lobby spawn (stand in the lobby dimension)");
+        sender.sendMessage(ChatColor.GRAY + "/lava setcelebration" + ChatColor.DARK_GRAY
+                + " - set the post-round celebration spawn and facing direction");
+        sender.sendMessage(ChatColor.GRAY + "/lava hideNPC" + ChatColor.DARK_GRAY
+                + " - hide current celebration NPCs");
         sender.sendMessage(ChatColor.GRAY + "/lava setleaderboard <wins|kills|rounds>" + ChatColor.DARK_GRAY
                 + " - add/set a leaderboard hologram (stand where you want it)");
         sender.sendMessage(ChatColor.GRAY + "/lava set leaderboard <wins|kills|rounds> [x y z]" + ChatColor.DARK_GRAY

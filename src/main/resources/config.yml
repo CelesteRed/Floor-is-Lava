@@ -1,4 +1,4 @@
-configVersion: 9
+configVersion: 11
 
 logging:
   console: true
@@ -56,6 +56,16 @@ round:
   sandMayhemChance: 10
   villageStartChance: 10
   milestoneMessages: true
+  # Customize milestone chat messages. Placeholders:
+  # {rate} = gray " (1 block / Xs)", {speed} = phase speed, {y} = milestone Y.
+  # Color tags: {white}, {gray}, {dark_gray}, {green}, {red}, {dark_red}, {yellow}, {aqua}, {gold}, {bold}, {reset}.
+  # You can also use regular & color codes.
+  # Set a message to "" to skip that milestone.
+  milestones:
+    y0: "{white}{bold}Y=0 {gray}Lava is rising out of the caves.{rate}"
+    y60: "{green}{bold}Y=60 {green}Lava reached the surface - PVP is now ON!{rate}"
+    y100: "{red}{bold}Y=100 {gray}Lava is climbing into the sky.{rate}"
+    deathmatch: "{dark_red}{bold}DEATHMATCH {red}The border is closing in!"
   sounds: true
   clearItemsOnLavaRise: false
   # Show a big on-screen title when each phase is reached (Y=0, Y=60, Y=100, BORDER CLOSING).
@@ -79,8 +89,18 @@ celebration:
   fireworkIntervalTicks: 20
   minFireworks: 1
   maxFireworks: 3
-  # Teleport everyone up to the lobby for the celebration instead of staying in the arena.
+  # Teleport everyone to the celebration point. Set with /lava setcelebration.
   lobbyCelebration: true
+  # When true, celebration NPCs stay until the next celebration replaces them.
+  # When false, they disappear after the celebration timer ends.
+  keepCelebrationNPC: false
+  configured: false
+  world: lobby
+  x: 0.5
+  y: 65.0
+  z: 0.5
+  yaw: 0.0
+  pitch: 0.0
 
 arenaSelection:
   minDistanceFromLobby: 512

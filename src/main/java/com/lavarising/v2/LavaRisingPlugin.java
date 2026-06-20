@@ -66,8 +66,9 @@ public final class LavaRisingPlugin extends JavaPlugin {
         }
         leaderboardManager.reloadLeaderboards();
         celebrationNpcManager.loadConfig();
+        celebrationNpcManager.hideCelebrationNpcs();
 
-        logGame("Enabled LavaRising 2.7.0. Lobby dimension=" + settings.lobby().dimensionKey()
+        logGame("Enabled LavaRising 2.7.5. Lobby dimension=" + settings.lobby().dimensionKey()
                 + ", minPlayers=" + settings.start().minPlayers() + ".");
     }
 
@@ -77,9 +78,17 @@ public final class LavaRisingPlugin extends JavaPlugin {
                 return;
             }
             List<org.bukkit.entity.Player> lobbyPlayers = gameManager.lobbyPlayers();
+            if (getServer().getOnlinePlayers().stream().anyMatch(gameManager::isAdmin)) {
+                for (org.bukkit.entity.Player player : lobbyPlayers) {
+                    player.sendActionBar(" ");
+                }
+                return;
+            }
             int current = lobbyPlayers.size();
             int needed = settings.start().minPlayers();
-            String message = ChatColor.AQUA + "Players: " + ChatColor.WHITE + current + ChatColor.DARK_GRAY + "/" + ChatColor.WHITE + needed;
+            String message = ChatColor.AQUA + "Players: " + ChatColor.WHITE + current
+                    + ChatColor.DARK_GRAY + "/" + ChatColor.WHITE + needed
+                    + ChatColor.DARK_GRAY + " | " + ChatColor.YELLOW + "do '/start'!";
             for (org.bukkit.entity.Player player : lobbyPlayers) {
                 player.sendActionBar(message);
             }
@@ -112,7 +121,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
             leaderboardManager.removeDisplay();
         }
         if (celebrationNpcManager != null) {
-            celebrationNpcManager.removeActiveNpcs();
+            celebrationNpcManager.hideCelebrationNpcs();
         }
         // Release any lingering async arena-search chunk tickets so a hot reload (where the
         // world stays loaded) can't orphan chunks pinned against this plugin instance.
@@ -263,11 +272,30 @@ public final class LavaRisingPlugin extends JavaPlugin {
             changed = true;
         }
 
+        if (configVersion < 10) {
+            setIfMissing("round.milestones.y0", "{white}{bold}Y=0 {gray}Lava is rising out of the caves.{rate}");
+            setIfMissing("round.milestones.y60", "{green}{bold}Y=60 {green}Lava reached the surface - PVP is now ON!{rate}");
+            setIfMissing("round.milestones.y100", "{red}{bold}Y=100 {gray}Lava is climbing into the sky.{rate}");
+            setIfMissing("round.milestones.deathmatch", "{dark_red}{bold}DEATHMATCH {red}The border is closing in!");
+            setIfMissing("celebration.configured", false);
+            setIfMissing("celebration.world", getConfig().getString("lobby.world", "lobby"));
+            setIfMissing("celebration.x", getConfig().getDouble("lobby.x", 0.5D));
+            setIfMissing("celebration.y", getConfig().getDouble("lobby.y", 65.0D));
+            setIfMissing("celebration.z", getConfig().getDouble("lobby.z", 0.5D));
+            setIfMissing("celebration.yaw", getConfig().getDouble("lobby.yaw", 0.0D));
+            setIfMissing("celebration.pitch", getConfig().getDouble("lobby.pitch", 0.0D));
+            changed = true;
+        }
+
+        if (configVersion < 11) {
+            setIfMissing("celebration.keepCelebrationNPC", false);
+            changed = true;
+        }
+
         if (changed) {
-            getConfig().set("configVersion", 9);
+            getConfig().set("configVersion", 11);
             saveConfig();
-            getLogger().info("[LavaRising] Migrated config to version 9; lobby is a pure void dimension"
-                    + " (build your own spawn and run /lava setlobby).");
+            getLogger().info("[LavaRising] Migrated config to version 11.");
         }
     }
 
