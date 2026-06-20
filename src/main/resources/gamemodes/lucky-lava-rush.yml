@@ -91,12 +91,31 @@ rarities:
       - DIAMOND_CHESTPLATE
       - DIAMOND_LEGGINGS
       - DIAMOND_BOOTS
+      # Spawn eggs - harmless mobs
       - CREEPER_SPAWN_EGG
       - ZOMBIE_SPAWN_EGG
       - SKELETON_SPAWN_EGG
       - WITHER_SKELETON_SPAWN_EGG
       - BLAZE_SPAWN_EGG
+      - BEE_SPAWN_EGG
+      - CAVE_SPIDER_SPAWN_EGG
+      - SPIDER_SPAWN_EGG
+      - ENDERMAN_SPAWN_EGG
+      - ENDERMITE_SPAWN_EGG
+      - PIGLIN_BRUTE_SPAWN_EGG
+      - HOGLIN_SPAWN_EGG
+      - ZOGLIN_SPAWN_EGG
+      - PHANTOM_SPAWN_EGG
+      - GHAST_SPAWN_EGG
+      - GOAT_SPAWN_EGG
+      - SHULKER_SPAWN_EGG
       - splash:HARMING
       - splash:POISON
       - splash:WEAKNESS
       - splash:SLOWNESS
+  ultra-rare:
+    label: "Ultra Rare"
+    color: LIGHT_PURPLE
+    weight: 1
+    items:
+      - ARROW
