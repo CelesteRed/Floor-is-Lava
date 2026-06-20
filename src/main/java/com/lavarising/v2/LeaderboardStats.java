@@ -41,6 +41,10 @@ public class LeaderboardStats {
         this.wins++;
     }
 
+    public void setWins(int wins) {
+        this.wins = Math.max(0, wins);
+    }
+
     public int kills() {
         return kills;
     }
@@ -49,11 +53,19 @@ public class LeaderboardStats {
         this.kills += count;
     }
 
+    public void setKills(int kills) {
+        this.kills = Math.max(0, kills);
+    }
+
     public int roundsPlayed() {
         return roundsPlayed;
     }
 
     public void addRound() {
         this.roundsPlayed++;
+    }
+
+    public void setRoundsPlayed(int rounds) {
+        this.roundsPlayed = Math.max(0, rounds);
     }
 }

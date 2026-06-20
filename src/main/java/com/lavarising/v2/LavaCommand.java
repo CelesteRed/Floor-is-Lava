@@ -392,20 +392,15 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
 
         switch (statType) {
             case "wins" -> {
-                plugin.leaderboard().recordPlayerWin(target.getUniqueId(), target.getName());
-                for (int i = 1; i < amount; i++) {
-                    plugin.leaderboard().recordPlayerWin(target.getUniqueId(), target.getName());
-                }
+                plugin.leaderboard().setPlayerWins(target.getUniqueId(), target.getName(), amount);
                 sender.sendMessage(ChatColor.YELLOW + "Set " + target.getName() + "'s wins to " + amount);
             }
             case "kills" -> {
-                plugin.leaderboard().recordPlayerKills(target.getUniqueId(), target.getName(), amount);
+                plugin.leaderboard().setPlayerKills(target.getUniqueId(), target.getName(), amount);
                 sender.sendMessage(ChatColor.YELLOW + "Set " + target.getName() + "'s kills to " + amount);
             }
             case "rounds" -> {
-                for (int i = 0; i < amount; i++) {
-                    plugin.leaderboard().recordPlayerRound(target.getUniqueId(), target.getName());
-                }
+                plugin.leaderboard().setPlayerRounds(target.getUniqueId(), target.getName(), amount);
                 sender.sendMessage(ChatColor.YELLOW + "Set " + target.getName() + "'s rounds to " + amount);
             }
             default -> sender.sendMessage(ChatColor.RED + "Unknown stat type: " + statType + ". Use: wins, kills, rounds");
@@ -568,6 +563,19 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
         }
         if (sub.equals("setleaderboard") && args.length == 2) {
             return filter(List.of("wins", "kills", "rounds"), args[1]);
+        }
+        if (sub.equals("leaderboard")) {
+            if (args.length == 2) {
+                return filter(List.of("clear", "set"), args[1]);
+            }
+            if (args.length == 3 && args[1].equalsIgnoreCase("set")) {
+                List<String> players = new ArrayList<>();
+                Bukkit.getOnlinePlayers().forEach(p -> players.add(p.getName()));
+                return filter(players, args[2]);
+            }
+            if (args.length == 4 && args[1].equalsIgnoreCase("set")) {
+                return filter(List.of("wins", "kills", "rounds"), args[3]);
+            }
         }
         return Collections.emptyList();
     }

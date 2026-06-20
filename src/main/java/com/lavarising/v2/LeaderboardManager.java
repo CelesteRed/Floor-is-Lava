@@ -155,6 +155,18 @@ public class LeaderboardManager {
         }
     }
 
+    public void setPlayerWins(UUID playerUuid, String playerName, int wins) {
+        playerStats.computeIfAbsent(playerUuid, k -> new LeaderboardStats(playerUuid, playerName)).setWins(wins);
+    }
+
+    public void setPlayerKills(UUID playerUuid, String playerName, int kills) {
+        playerStats.computeIfAbsent(playerUuid, k -> new LeaderboardStats(playerUuid, playerName)).setKills(kills);
+    }
+
+    public void setPlayerRounds(UUID playerUuid, String playerName, int rounds) {
+        playerStats.computeIfAbsent(playerUuid, k -> new LeaderboardStats(playerUuid, playerName)).setRoundsPlayed(rounds);
+    }
+
     public void updateDisplay() {
         if (leaderboardLocation == null) {
             plugin.logGame("Leaderboard location not set, skipping display update");
