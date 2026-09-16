@@ -7,6 +7,10 @@ import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 
 public final class GamemodeSettings {
+    private static final List<String> DEFAULT_DEATH_MESSAGES = List.of(
+            "{killer} eliminated {victim}."
+    );
+
     private final GameModeType type;
     private final FileConfiguration config;
 
@@ -60,6 +64,25 @@ public final class GamemodeSettings {
 
     public boolean silkTouchHands() {
         return config.getBoolean("silkTouchHands", false);
+    }
+
+    public boolean countWin() {
+        return config.getBoolean("countWin", true);
+    }
+
+    public boolean countKill() {
+        return config.getBoolean("countKill", true);
+    }
+
+    public boolean countRound() {
+        return config.getBoolean("countRound", true);
+    }
+
+    public List<String> deathMessages() {
+        List<String> messages = config.getStringList("deathMessages").stream()
+                .filter(message -> message != null && !message.isBlank())
+                .toList();
+        return messages.isEmpty() ? DEFAULT_DEATH_MESSAGES : messages;
     }
 
     public String coloredName() {

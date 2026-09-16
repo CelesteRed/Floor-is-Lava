@@ -1,6 +1,12 @@
 package com.lavarising.v2;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -33,9 +39,90 @@ public final class GamemodeService {
                 }
             }
             FileConfiguration config = YamlConfiguration.loadConfiguration(file);
+            backfillDeathMessages(file, config, resourcePath);
+            backfillStatCountingSettings(file, config, resourcePath);
             modes.put(type, new GamemodeSettings(type, config));
         }
         plugin.logGame("Loaded gamemodes: " + enabledModes().stream().map(GameModeType::id).toList() + ".");
+    }
+
+    private void backfillDeathMessages(File file, FileConfiguration config, String resourcePath) {
+        if (config.contains("deathMessages")) {
+            return;
+        }
+
+        try (InputStream stream = plugin.getResource(resourcePath)) {
+            if (stream == null) {
+                return;
+            }
+            FileConfiguration bundled = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8));
+            List<String> deathMessages = bundled.getStringList("deathMessages");
+            if (deathMessages.isEmpty()) {
+                return;
+            }
+            appendDeathMessages(file, deathMessages);
+            config.set("deathMessages", deathMessages);
+            plugin.logGame("Added default deathMessages to " + file.getName() + ".");
+        } catch (IOException ex) {
+            plugin.getLogger().warning("[LavaRising] Failed to update gamemode config "
+                    + file.getName() + ": " + ex.getMessage());
+        }
+    }
+
+    private void appendDeathMessages(File file, List<String> deathMessages) throws IOException {
+        StringBuilder block = new StringBuilder()
+                .append(System.lineSeparator())
+                .append(System.lineSeparator())
+                .append("deathMessages:")
+                .append(System.lineSeparator());
+        for (String message : deathMessages) {
+            block.append("  - \"")
+                    .append(message.replace("\\", "\\\\").replace("\"", "\\\""))
+                    .append("\"")
+                    .append(System.lineSeparator());
+        }
+        Files.writeString(file.toPath(), block.toString(), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+    }
+
+    private void backfillStatCountingSettings(File file, FileConfiguration config, String resourcePath) {
+        List<String> missingKeys = List.of("countWin", "countKill", "countRound").stream()
+                .filter(key -> !config.contains(key))
+                .toList();
+        if (missingKeys.isEmpty()) {
+            return;
+        }
+
+        try (InputStream stream = plugin.getResource(resourcePath)) {
+            if (stream == null) {
+                return;
+            }
+            FileConfiguration bundled = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8));
+            appendStatCountingSettings(file, bundled, missingKeys);
+            for (String key : missingKeys) {
+                config.set(key, bundled.getBoolean(key, true));
+            }
+            plugin.logGame("Added default leaderboard stat toggles to " + file.getName() + ".");
+        } catch (IOException ex) {
+            plugin.getLogger().warning("[LavaRising] Failed to update gamemode config "
+                    + file.getName() + ": " + ex.getMessage());
+        }
+    }
+
+    private void appendStatCountingSettings(File file, FileConfiguration bundled, List<String> keys) throws IOException {
+        StringBuilder block = new StringBuilder()
+                .append(System.lineSeparator())
+                .append(System.lineSeparator())
+                .append("# Leaderboard stat counting for this gamemode.")
+                .append(System.lineSeparator());
+        for (String key : keys) {
+            block.append(key)
+                    .append(": ")
+                    .append(bundled.getBoolean(key, true))
+                    .append(System.lineSeparator());
+        }
+        Files.writeString(file.toPath(), block.toString(), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
     }
 
     public GamemodeSettings settings(GameModeType type) {

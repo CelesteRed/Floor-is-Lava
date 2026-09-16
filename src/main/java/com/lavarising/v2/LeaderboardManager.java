@@ -52,8 +52,9 @@ public class LeaderboardManager {
                     String name = config.getString("players." + key + ".name", "Unknown");
                     int wins = config.getInt("players." + key + ".wins", 0);
                     int kills = config.getInt("players." + key + ".kills", 0);
+                    int deaths = config.getInt("players." + key + ".deaths", 0);
                     int rounds = config.getInt("players." + key + ".rounds", 0);
-                    playerStats.put(uuid, new LeaderboardStats(uuid, name, wins, kills, rounds));
+                    playerStats.put(uuid, new LeaderboardStats(uuid, name, wins, kills, deaths, rounds));
                 } catch (IllegalArgumentException e) {
                     plugin.logGame("Invalid UUID in leaderboard stats: " + key);
                 }
@@ -70,6 +71,7 @@ public class LeaderboardManager {
             config.set(path + ".name", stats.playerName());
             config.set(path + ".wins", stats.wins());
             config.set(path + ".kills", stats.kills());
+            config.set(path + ".deaths", stats.deaths());
             config.set(path + ".rounds", stats.roundsPlayed());
         }
         try {
@@ -221,6 +223,10 @@ public class LeaderboardManager {
             playerStats.computeIfAbsent(playerUuid, k -> new LeaderboardStats(playerUuid, playerName))
                     .addKills(killCount);
         }
+    }
+
+    public void recordPlayerDeath(UUID playerUuid, String playerName) {
+        playerStats.computeIfAbsent(playerUuid, k -> new LeaderboardStats(playerUuid, playerName)).addDeath();
     }
 
     public void setPlayerWins(UUID playerUuid, String playerName, int wins) {

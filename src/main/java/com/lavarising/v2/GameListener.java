@@ -84,10 +84,24 @@ public final class GameListener implements Listener {
     public void onDeath(PlayerDeathEvent event) {
         Player deadPlayer = event.getEntity();
         Player killer = deadPlayer.getKiller();
-        plugin.logGame("PlayerDeathEvent: player=" + deadPlayer.getName() + ", killer=" + (killer != null ? killer.getName() : "none"));
-        if (killer != null && killer != deadPlayer) {
-            plugin.logGame("  - Handling kill for: " + killer.getName());
-            plugin.game().handleKill(killer);
+        boolean inRoundDeath = plugin.game().isActivePlayer(deadPlayer);
+        GameManager.KillCredit killCredit = plugin.game().resolveDeathCredit(deadPlayer, killer);
+        plugin.logGame("PlayerDeathEvent: player=" + deadPlayer.getName()
+                + ", killer=" + (killer != null ? killer.getName() : "none")
+                + ", creditedKiller=" + (killCredit != null ? killCredit.killerName() : "none")
+                + ", creditType=" + (killCredit != null ? killCredit.type() : "none"));
+        if (killCredit != null) {
+            String deathMessage = plugin.game().deathMessage(deadPlayer, killCredit);
+            if (deathMessage != null) {
+                event.setDeathMessage(deathMessage);
+            }
+            plugin.logGame("  - Handling kill for: " + killCredit.killerName());
+            plugin.game().handleKill(killCredit);
+        }
+        if (inRoundDeath) {
+            plugin.leaderboard().recordPlayerDeath(deadPlayer.getUniqueId(), deadPlayer.getName());
+            plugin.leaderboard().saveStats();
+            plugin.logGame("  - Death stat saved for: " + deadPlayer.getName());
         }
         plugin.logGame("  - Handling death for: " + deadPlayer.getName());
         plugin.game().handleDeath(deadPlayer);
@@ -178,6 +192,7 @@ public final class GameListener implements Listener {
             }
 
             game.ensureRoundPvpState();
+            game.recordKillClaim(attacker, targetPlayer);
             event.setCancelled(false);
             return;
         }

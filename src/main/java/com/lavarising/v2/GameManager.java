@@ -59,6 +59,7 @@ public final class GameManager {
     private final ArenaStore arenaStore;
     private final BedrockPlayerDetector bedrockPlayerDetector;
     private final Random random = new Random();
+    private final Set<UUID> roundParticipants = new HashSet<>();
     private final Set<UUID> activePlayers = new HashSet<>();
     private final Set<UUID> eliminatedPlayers = new HashSet<>();
     private final Set<ChunkKey> forceLoadedChunks = new HashSet<>();
@@ -81,6 +82,7 @@ public final class GameManager {
     private final Map<UUID, String> playerTeams = new HashMap<>();
     private final Map<UUID, String> teamChaosRoles = new HashMap<>();
     private final Map<UUID, Integer> kills = new HashMap<>();
+    private final Map<UUID, KillClaim> killClaims = new HashMap<>();
     private boolean wallActive;
     private int wallX;
     private int wallMinZ;
@@ -153,6 +155,10 @@ public final class GameManager {
 
     public boolean isActivePlayer(Player player) {
         return activePlayers.contains(player.getUniqueId());
+    }
+
+    public boolean isRoundParticipant(Player player) {
+        return roundParticipants.contains(player.getUniqueId());
     }
 
     public boolean isEliminated(Player player) {
@@ -436,11 +442,20 @@ public final class GameManager {
 
         activePlayers.clear();
         eliminatedPlayers.clear();
-        participants.forEach(player -> activePlayers.add(player.getUniqueId()));
+        roundParticipants.clear();
+        participants.forEach(player -> {
+            activePlayers.add(player.getUniqueId());
+            roundParticipants.add(player.getUniqueId());
+        });
 
-        // Credit all participants with a round at the start so everyone gets counted
-        for (Player participant : participants) {
-            plugin.leaderboard().recordPlayerRound(participant.getUniqueId(), participant.getName());
+        GamemodeSettings modeSettings = plugin.gamemodes().settings(activeMode);
+        if (modeSettings.countRound()) {
+            // Credit all participants with a round at the start so everyone gets counted.
+            for (Player participant : participants) {
+                plugin.leaderboard().recordPlayerRound(participant.getUniqueId(), participant.getName());
+            }
+            plugin.leaderboard().saveStats();
+            plugin.leaderboard().updateDisplay();
         }
 
         selectJuggernaut(participants);
@@ -631,6 +646,7 @@ public final class GameManager {
 
         eliminatedPlayers.remove(player.getUniqueId());
         activePlayers.add(player.getUniqueId());
+        roundParticipants.add(player.getUniqueId());
         if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
             player.setGameMode(GameMode.SURVIVAL);
         }
@@ -1545,10 +1561,31 @@ public final class GameManager {
     }
 
     public void handleKill(Player killer) {
+        if (killer == null) {
+            return;
+        }
+        handleKill(new KillCredit(killer.getUniqueId(), killer.getName(), KillCreditType.DIRECT, 0L));
+    }
+
+    public void handleKill(KillCredit credit) {
+        if (credit == null || !canCreditKill(credit.killerUuid())) {
+            return;
+        }
+        int roundKills = kills.merge(credit.killerUuid(), 1, Integer::sum);
+        boolean countKill = plugin.gamemodes().settings(activeMode).countKill();
+        if (countKill) {
+            plugin.leaderboard().recordPlayerKills(credit.killerUuid(), credit.killerName(), 1);
+            plugin.leaderboard().saveStats();
+            plugin.leaderboard().updateDisplay();
+        }
+        plugin.logGame("Kill credited: player=" + credit.killerName()
+                + ", type=" + credit.type()
+                + ", roundKills=" + roundKills
+                + ", leaderboardKillsIncrement=" + (countKill ? "1" : "0") + ".");
+        Player killer = credit.onlineKiller();
         if (killer == null || !isActivePlayer(killer)) {
             return;
         }
-        kills.merge(killer.getUniqueId(), 1, Integer::sum);
         if (activeMode == GameModeType.RANGE_RAMPAGE) {
             int arrows = plugin.gamemodes().settings(activeMode).config().getInt("arrowsPerKill", 2);
             if (arrows > 0) {
@@ -1559,6 +1596,82 @@ public final class GameManager {
             // Wither sound + reminder action bar when the Juggernaut downs a hunter.
             Bukkit.getScheduler().runTask(plugin, this::announceJuggernautKill);
         }
+    }
+
+    public void recordKillClaim(Player attacker, Player victim) {
+        if (attacker == null || victim == null || attacker.getUniqueId().equals(victim.getUniqueId())) {
+            return;
+        }
+        if (!isPvpEnabled()
+                || !isActivePlayer(attacker)
+                || !isActivePlayer(victim)
+                || !canFight(attacker)
+                || !canFight(victim)
+                || isFriendlyFire(attacker, victim)) {
+            return;
+        }
+
+        int claimSeconds = plugin.settings().round().killClaimTime();
+        if (claimSeconds <= 0) {
+            killClaims.remove(victim.getUniqueId());
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        cleanupExpiredKillClaims(now);
+        long expiresAt = now + TimeUnit.SECONDS.toMillis(claimSeconds);
+        killClaims.put(victim.getUniqueId(), new KillClaim(attacker.getUniqueId(), attacker.getName(), now, expiresAt));
+    }
+
+    public KillCredit resolveDeathCredit(Player deadPlayer, Player eventKiller) {
+        if (deadPlayer == null) {
+            return null;
+        }
+
+        UUID victimUuid = deadPlayer.getUniqueId();
+        KillClaim claim = killClaims.remove(victimUuid);
+        if (eventKiller != null
+                && !eventKiller.getUniqueId().equals(victimUuid)
+                && canCreditKill(eventKiller.getUniqueId())) {
+            return new KillCredit(eventKiller.getUniqueId(), eventKiller.getName(), KillCreditType.DIRECT, 0L);
+        }
+
+        if (claim == null || claim.attackerUuid().equals(victimUuid)) {
+            return null;
+        }
+
+        long now = System.currentTimeMillis();
+        if (claim.expiresAtMillis() < now || !canCreditKill(claim.attackerUuid())) {
+            return null;
+        }
+
+        return new KillCredit(claim.attackerUuid(), claim.attackerName(), KillCreditType.CLAIMED,
+                now - claim.hitAtMillis());
+    }
+
+    public String deathMessage(Player victim, KillCredit credit) {
+        if (victim == null || credit == null) {
+            return null;
+        }
+        GamemodeSettings modeSettings = plugin.gamemodes().settings(activeMode);
+        List<String> messages = modeSettings.deathMessages();
+        if (messages.isEmpty()) {
+            return null;
+        }
+        String template = messages.get(random.nextInt(messages.size()));
+        return ChatColor.translateAlternateColorCodes('&', template
+                .replace("{killer}", credit.killerName())
+                .replace("{victim}", victim.getName())
+                .replace("{gamemode}", modeSettings.displayName())
+                .replace("{mode}", modeSettings.displayName()));
+    }
+
+    private boolean canCreditKill(UUID killerUuid) {
+        return isCombatLive() && roundParticipants.contains(killerUuid);
+    }
+
+    private void cleanupExpiredKillClaims(long now) {
+        killClaims.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis() < now);
     }
 
     private void startLuckyLoop() {
@@ -1802,6 +1915,7 @@ public final class GameManager {
         plugin.logGame("Stopping tasks...");
         stopTasks();
         state = GameState.CELEBRATION;
+        killClaims.clear();
         World world = arenaService.mainWorld();
         plugin.logGame("Setting round PVP to false for celebration");
         setRoundPvp(world, false, "celebration");
@@ -1947,15 +2061,11 @@ public final class GameManager {
     }
 
     private void recordLeaderboardStats(Player winner, String winningTeam) {
-        // Record all participating players
-        for (UUID uuid : activePlayers) {
-            Player player = Bukkit.getPlayer(uuid);
-            if (player != null) {
-                plugin.leaderboard().recordPlayerRound(uuid, player.getName());
-                plugin.leaderboard().recordPlayerKills(uuid, player.getName(), kills.getOrDefault(uuid, 0));
-            }
+        // Rounds are credited when the round commits, and kills are credited live in handleKill().
+        if (!plugin.gamemodes().settings(activeMode).countWin()) {
+            return;
         }
-        // Record winner
+        boolean changed = false;
         if (winningTeam != null) {
             // Team mode: record wins for the winning team
             for (Map.Entry<UUID, String> entry : playerTeams.entrySet()) {
@@ -1963,14 +2073,19 @@ public final class GameManager {
                     Player player = Bukkit.getPlayer(entry.getKey());
                     if (player != null) {
                         plugin.leaderboard().recordPlayerWin(entry.getKey(), player.getName());
+                        changed = true;
                     }
                 }
             }
         } else if (winner != null) {
             // Free-for-all mode: record win for winner
             plugin.leaderboard().recordPlayerWin(winner.getUniqueId(), winner.getName());
+            changed = true;
         }
-        plugin.leaderboard().updateDisplay();
+        if (changed) {
+            plugin.leaderboard().saveStats();
+            plugin.leaderboard().updateDisplay();
+        }
     }
 
     private void finishCelebration() {
@@ -2217,8 +2332,10 @@ public final class GameManager {
     }
 
     private void cleanupRoundMemory() {
+        roundParticipants.clear();
         activePlayers.clear();
         eliminatedPlayers.clear();
+        killClaims.clear();
         integrityQueue.clear();
         integrityRepairCursor.clear();
         roundPvpEnabled = false;
@@ -2380,5 +2497,19 @@ public final class GameManager {
         return location.getWorld().getName() + " "
                 + String.format(Locale.ROOT, "%.1f,%.1f,%.1f",
                 location.getX(), location.getY(), location.getZ());
+    }
+
+    private record KillClaim(UUID attackerUuid, String attackerName, long hitAtMillis, long expiresAtMillis) {
+    }
+
+    public enum KillCreditType {
+        DIRECT,
+        CLAIMED
+    }
+
+    public record KillCredit(UUID killerUuid, String killerName, KillCreditType type, long claimAgeMillis) {
+        public Player onlineKiller() {
+            return Bukkit.getPlayer(killerUuid);
+        }
     }
 }

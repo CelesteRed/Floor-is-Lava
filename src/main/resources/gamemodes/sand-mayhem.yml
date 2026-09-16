@@ -7,6 +7,16 @@ description:
   - "Spawn at a desert village and build"
   - "with sand. Watch out for torches!"
 
+deathMessages:
+  - "{killer} buried {victim} in the sand."
+  - "{victim} got dropped into {killer}'s dunes."
+  - "{killer} made {victim} sink fast."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 buildingBlock: SAND
 giveBuildingBlocks: true
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.

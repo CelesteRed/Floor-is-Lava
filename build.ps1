@@ -23,7 +23,7 @@ if (-not $fancyNpcsJar) {
 }
 $classpath = "$classpath;$decentHologramsJar;$fancyNpcsJar"
 $classes = Join-Path $PSScriptRoot 'build\classes'
-$outputJar = Join-Path $PSScriptRoot 'LavaRising-2.7.5-paper26.1.2.jar'
+$outputJar = Join-Path $PSScriptRoot 'LavaRising-2.8.0-paper26.1.2.jar'
 
 if (Test-Path $classes) {
     Remove-Item -Recurse -Force -LiteralPath $classes

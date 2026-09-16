@@ -7,6 +7,7 @@ public class LeaderboardStats {
     private final String playerName;
     private int wins;
     private int kills;
+    private int deaths;
     private int roundsPlayed;
 
     public LeaderboardStats(UUID playerUuid, String playerName) {
@@ -14,14 +15,16 @@ public class LeaderboardStats {
         this.playerName = playerName;
         this.wins = 0;
         this.kills = 0;
+        this.deaths = 0;
         this.roundsPlayed = 0;
     }
 
-    public LeaderboardStats(UUID playerUuid, String playerName, int wins, int kills, int roundsPlayed) {
+    public LeaderboardStats(UUID playerUuid, String playerName, int wins, int kills, int deaths, int roundsPlayed) {
         this.playerUuid = playerUuid;
         this.playerName = playerName;
         this.wins = wins;
         this.kills = kills;
+        this.deaths = deaths;
         this.roundsPlayed = roundsPlayed;
     }
 
@@ -55,6 +58,14 @@ public class LeaderboardStats {
 
     public void setKills(int kills) {
         this.kills = Math.max(0, kills);
+    }
+
+    public int deaths() {
+        return deaths;
+    }
+
+    public void addDeath() {
+        this.deaths++;
     }
 
     public int roundsPlayed() {

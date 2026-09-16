@@ -7,6 +7,16 @@ description:
   - "Gravity is barely there —"
   - "float and bound across the arena!"
 
+deathMessages:
+  - "{killer} knocked {victim} out of orbit."
+  - "{victim} floated straight into {killer}'s hands."
+  - "{killer} sent {victim} on a low-gravity goodbye."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 buildingBlock: DIRT
 giveBuildingBlocks: true
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.

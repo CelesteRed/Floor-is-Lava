@@ -7,6 +7,16 @@ description:
   - "The original lava rising game."
   - "Fair and square, dirt blocks."
 
+deathMessages:
+  - "{killer} outplayed {victim} in classic fashion."
+  - "{killer} sent {victim} back to the lobby."
+  - "{victim} could not escape {killer}."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 # Building blocks handed out as the lava rises.
 buildingBlock: DIRT
 giveBuildingBlocks: true

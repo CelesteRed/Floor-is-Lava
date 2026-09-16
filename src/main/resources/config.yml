@@ -1,4 +1,4 @@
-configVersion: 11
+configVersion: 12
 
 logging:
   console: true
@@ -45,6 +45,9 @@ round:
   maxLavaY: 319
   deathmatchStartY: 314
   pvpEnableY: 60
+  # Seconds after a player hit where an environmental/self death still credits the hitter.
+  # Set to 0 to disable claimed kills; direct PvP kills still count.
+  killClaimTime: 20
   # Difficulty follows PVP: peaceful while PVP is off, the combat difficulty once PVP turns on.
   countdownDifficulty: PEACEFUL
   surfaceDifficulty: HARD

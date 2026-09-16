@@ -7,6 +7,16 @@ description:
   - "No building blocks are given."
   - "Survive on what you can find!"
 
+deathMessages:
+  - "{killer} massacred {victim}."
+  - "{victim} got erased by {killer}."
+  - "{killer} made hardcore look unfair for {victim}."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 buildingBlock: DIRT
 giveBuildingBlocks: false
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.

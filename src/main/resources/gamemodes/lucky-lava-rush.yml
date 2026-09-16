@@ -7,6 +7,16 @@ description:
   - "Get random items just like in"
   - "Lucky Pillars and fight in chaos!"
 
+deathMessages:
+  - "{killer} turned lucky loot into {victim}'s bad day."
+  - "{victim} ran out of luck against {killer}."
+  - "{killer} high-rolled {victim}."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 buildingBlock: DIRT
 giveBuildingBlocks: true
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.

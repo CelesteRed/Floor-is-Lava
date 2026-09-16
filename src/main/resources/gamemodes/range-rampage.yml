@@ -7,6 +7,16 @@ description:
   - "Start with a punch bow and earn"
   - "arrows for every kill you get!"
 
+deathMessages:
+  - "{killer} lined up {victim} from range."
+  - "{victim} got picked off by {killer}."
+  - "{killer} made {victim} regret peeking."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 buildingBlock: DIRT
 giveBuildingBlocks: true
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.

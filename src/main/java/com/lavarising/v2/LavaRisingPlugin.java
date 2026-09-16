@@ -68,7 +68,8 @@ public final class LavaRisingPlugin extends JavaPlugin {
         celebrationNpcManager.loadConfig();
         celebrationNpcManager.hideCelebrationNpcs();
 
-        logGame("Enabled LavaRising 2.7.5. Lobby dimension=" + settings.lobby().dimensionKey()
+        logGame("Enabled LavaRising " + getDescription().getVersion()
+                + ". Lobby dimension=" + settings.lobby().dimensionKey()
                 + ", minPlayers=" + settings.start().minPlayers() + ".");
     }
 
@@ -292,10 +293,15 @@ public final class LavaRisingPlugin extends JavaPlugin {
             changed = true;
         }
 
+        if (configVersion < 12) {
+            setIfMissing("round.killClaimTime", 20);
+            changed = true;
+        }
+
         if (changed) {
-            getConfig().set("configVersion", 11);
+            getConfig().set("configVersion", 12);
             saveConfig();
-            getLogger().info("[LavaRising] Migrated config to version 11.");
+            getLogger().info("[LavaRising] Migrated config to version 12.");
         }
     }
 

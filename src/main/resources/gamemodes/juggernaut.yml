@@ -7,6 +7,16 @@ description:
   - "One mighty Juggernaut with double"
   - "health and gear takes on everyone!"
 
+deathMessages:
+  - "{killer} crushed {victim} in Juggernaut."
+  - "{victim} got folded by {killer}."
+  - "{killer} turned {victim} into a warning sign."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 buildingBlock: DIRT
 giveBuildingBlocks: true
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.

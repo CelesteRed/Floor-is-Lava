@@ -30,6 +30,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
             "start.countdownSeconds",
             "round.arenaDiameter",
             "round.pvpEnableY",
+            "round.killClaimTime",
             "round.countdownDifficulty",
             "round.surfaceDifficulty",
             "round.phase.1",
@@ -178,7 +179,7 @@ public final class LavaCommand implements CommandExecutor, TabCompleter {
 
     private void handleStatus(CommandSender sender) {
         LavaConfig.Lobby lobby = plugin.settings().lobby();
-        sender.sendMessage(ChatColor.YELLOW + "LavaRising 2.7.5");
+        sender.sendMessage(ChatColor.YELLOW + "LavaRising " + plugin.getDescription().getVersion());
         sender.sendMessage(ChatColor.GRAY + "State: " + ChatColor.WHITE + plugin.game().state());
         sender.sendMessage(ChatColor.GRAY + "Lobby dimension: " + ChatColor.WHITE + lobby.dimensionKey()
                 + ChatColor.GRAY + " spawn " + ChatColor.WHITE

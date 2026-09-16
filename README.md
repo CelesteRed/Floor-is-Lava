@@ -1,4 +1,4 @@
-# LavaRising 2.7.5
+# LavaRising 2.8.0
 
 A Paper `26.1.2` lava rising minigame plugin with lobby flow, fresh arena search, gamemode voting, DecentHolograms leaderboards, FancyNpcs celebration NPCs, and configurable round pacing.
 
@@ -17,7 +17,7 @@ Floodgate is optional, but if you want Bedrock low-gravity detection, Floodgate 
 
 ## Installation
 
-1. Put `LavaRising-2.7.5-paper26.1.2.jar` in your server `plugins` folder.
+1. Put `LavaRising-2.8.0-paper26.1.2.jar` in your server `plugins` folder.
 2. Put DecentHolograms and FancyNpcs in the same `plugins` folder.
 3. Start the server once so LavaRising creates its config files.
 4. Build your lobby in the generated lobby dimension.
@@ -106,6 +106,7 @@ start.voteSeconds
 round.giveBlocks
 round.blockGiveRate
 round.maxGivenBlocks
+round.killClaimTime
 round.phase.1
 round.phase.2
 round.phase.3
@@ -184,7 +185,27 @@ juggernaut
 team-chaos
 ```
 
-Each gamemode file can control whether the mode is enabled, its display name/color/icon, description, building block, whether free building blocks are given, and mode-specific mechanics.
+Each gamemode file can control whether the mode is enabled, its display name/color/icon, description, building block, whether free building blocks are given, custom kill/death messages, and mode-specific mechanics.
+
+Credited kills use the active gamemode's `deathMessages` list:
+
+```yaml
+deathMessages:
+  - "{killer} totally just killed {victim}"
+  - "{victim} was taken out by {killer}"
+```
+
+Placeholders: `{killer}`, `{victim}`, `{gamemode}`, and `{mode}`. Existing gamemode files are backfilled with default `deathMessages` when the key is missing.
+
+Each gamemode can also choose whether its results count toward the persistent lobby leaderboards:
+
+```yaml
+countWin: true
+countKill: true
+countRound: true
+```
+
+Set any of those to `false` in a gamemode file to keep that stat from being recorded for rounds played in that mode.
 
 No-block rounds announce:
 

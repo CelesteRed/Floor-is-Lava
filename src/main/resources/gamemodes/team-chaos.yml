@@ -7,6 +7,16 @@ description:
   - "Red vs Blue team deathmatch!"
   - "The wall drops when lava hits Y100."
 
+deathMessages:
+  - "{killer} dropped {victim} for the team."
+  - "{victim} got caught in {killer}'s team chaos."
+  - "{killer} won the trade against {victim}."
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true
+
 buildingBlock: DIRT
 giveBuildingBlocks: false
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.
