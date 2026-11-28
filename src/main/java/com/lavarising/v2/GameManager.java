@@ -3,16 +3,19 @@ package com.lavarising.v2;
 import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Map.Entry;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.bukkit.Bukkit;
@@ -30,2486 +33,3132 @@ import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
+import org.bukkit.FireworkEffect.Type;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.ScoreboardManager;
 import org.bukkit.scoreboard.Team;
 import org.bukkit.util.Vector;
 
 public final class GameManager {
-    private final LavaRisingPlugin plugin;
-    private final ArenaService arenaService;
-    private final ArenaStore arenaStore;
-    private final BedrockPlayerDetector bedrockPlayerDetector;
-    private final Random random = new Random();
-    private final Set<UUID> roundParticipants = new HashSet<>();
-    private final Set<UUID> activePlayers = new HashSet<>();
-    private final Set<UUID> eliminatedPlayers = new HashSet<>();
-    private final Set<ChunkKey> forceLoadedChunks = new HashSet<>();
-    private final List<BukkitTask> tasks = new ArrayList<>();
-    private final Map<UUID, FlightState> savedFlightStates = new HashMap<>();
-    private final Queue<ChunkKey> integrityQueue = new ArrayDeque<>();
-    private final Map<ChunkKey, Integer> integrityRepairCursor = new HashMap<>();
-    private BukkitTask searchActionBarTask;
-    private boolean arenaSearchFound;
+   private static final String COSMIQ_ITEM_NAMESPACE = "cosmiqpaper";
+   private static final NamespacedKey COSMIQ_LAVA_PLUS_KEY = new NamespacedKey("cosmiqpaper", "lava-plus");
+   private static final NamespacedKey COSMIQ_LAVA_PLUS_KIT_KEY = new NamespacedKey("cosmiqpaper", "lava-plus-kit");
+   private static final NamespacedKey ROUND_DROP_KEY = new NamespacedKey("lavarising", "round-drop");
+   private static final Set<String> COSMIQ_DELIVERY_KEYS = Set.of("item-instance-id", "item-catalog-id");
+   private final LavaRisingPlugin plugin;
+   private final ArenaService arenaService;
+   private final ArenaStore arenaStore;
+   private final BedrockPlayerDetector bedrockPlayerDetector;
+   private final Random random = new Random();
+   private final Set<UUID> roundParticipants = new HashSet<>();
+   private final Set<UUID> activePlayers = new HashSet<>();
+   private final Set<UUID> eliminatedPlayers = new HashSet<>();
+   private final Set<ChunkKey> forceLoadedChunks = new HashSet<>();
+   private final List<BukkitTask> tasks = new ArrayList<>();
+   private final Map<UUID, FlightState> savedFlightStates = new HashMap<>();
+   private final Queue<ChunkKey> integrityQueue = new ArrayDeque<>();
+   private final Map<ChunkKey, Integer> integrityRepairCursor = new HashMap<>();
+   private BukkitTask searchActionBarTask;
+   private boolean arenaSearchFound;
+   private GameState state = GameState.WAITING;
+   private int currentY = -65;
+   private int gamesPlayedSinceReset = 0;
+   private ArenaCenter arenaCenter;
+   private ArenaBounds arenaBounds;
+   private Material buildingBlock = Material.DIRT;
+   private boolean sandMayhemRound;
+   private UUID juggernaut;
+   private UUID currentRoundId;
+   private boolean roundEndEventFired;
+   private boolean soloRound;
+   private JuggernautKits juggernautKits;
+   private final Map<UUID, String> playerTeams = new HashMap<>();
+   private final Map<UUID, String> teamChaosRoles = new HashMap<>();
+   private final Map<UUID, Integer> kills = new HashMap<>();
+   private final Map<UUID, GameManager.KillClaim> killClaims = new HashMap<>();
+   private boolean wallActive;
+   private int wallX;
+   private int wallMinZ;
+   private int wallMaxZExclusive;
+   private int wallBaseY;
+   private int wallTopY;
+   private final Set<Attribute> managedAttributes = new HashSet<>();
+   private boolean roundPvpEnabled;
+   private GameModeType activeMode = GameModeType.CLASSIC;
+   private GamemodeVote currentVote;
+   private boolean currentVoteForceStart;
+   private boolean startCountdownPending;
+   private boolean startCountdownActive;
+   private LavaPhase lastLavaPhase = LavaPhase.START_TO_Y0;
+   private Double lavaSpeedBypassSeconds;
+   private Double savedBorderSize;
+   private double lavaSpeedMultiplier = 1.0;
+   private final LavaSpeedVote speedVote = new LavaSpeedVote();
+   private Location savedBorderCenter;
+   private Difficulty savedDifficulty;
+   private Boolean savedPvp;
+   private Boolean savedImmediateRespawn;
 
-    private GameState state = GameState.WAITING;
-    private int currentY = -65;
-    private int gamesPlayedSinceReset = 0;
-    private ArenaCenter arenaCenter;
-    private ArenaBounds arenaBounds;
-    private Material buildingBlock = Material.DIRT;
-    private boolean sandMayhemRound;
-    private UUID juggernaut;
-    private JuggernautKits juggernautKits;
-    private final Map<UUID, String> playerTeams = new HashMap<>();
-    private final Map<UUID, String> teamChaosRoles = new HashMap<>();
-    private final Map<UUID, Integer> kills = new HashMap<>();
-    private final Map<UUID, KillClaim> killClaims = new HashMap<>();
-    private boolean wallActive;
-    private int wallX;
-    private int wallMinZ;
-    private int wallMaxZExclusive;
-    private int wallBaseY;
-    private int wallTopY;
-    private final Set<Attribute> managedAttributes = new HashSet<>();
-    private boolean roundPvpEnabled;
-    private GameModeType activeMode = GameModeType.CLASSIC;
-    private GamemodeVote currentVote;
-    private LavaPhase lastLavaPhase = LavaPhase.START_TO_Y0;
-    private Double lavaSpeedBypassSeconds;
-    private Double savedBorderSize;
-    private Location savedBorderCenter;
-    private Difficulty savedDifficulty;
-    private Boolean savedPvp;
-    private Boolean savedImmediateRespawn;
+   public GameManager(LavaRisingPlugin plugin, ArenaService arenaService, ArenaStore arenaStore) {
+      this.plugin = plugin;
+      this.arenaService = arenaService;
+      this.arenaStore = arenaStore;
+      this.bedrockPlayerDetector = new BedrockPlayerDetector(plugin);
+   }
 
-    public GameManager(LavaRisingPlugin plugin, ArenaService arenaService, ArenaStore arenaStore) {
-        this.plugin = plugin;
-        this.arenaService = arenaService;
-        this.arenaStore = arenaStore;
-        this.bedrockPlayerDetector = new BedrockPlayerDetector(plugin);
-    }
+   public GameState state() {
+      return this.state;
+   }
 
-    public GameState state() {
-        return state;
-    }
+   public int currentY() {
+      return this.currentY;
+   }
 
-    public int currentY() {
-        return currentY;
-    }
+   public boolean isWaiting() {
+      return this.state == GameState.WAITING;
+   }
 
-    public boolean isWaiting() {
-        return state == GameState.WAITING;
-    }
+   public boolean isStartCountdownActive() {
+      return this.startCountdownPending || this.startCountdownActive;
+   }
 
-    public boolean isRoundActive() {
-        return state == GameState.COUNTDOWN || state == GameState.RUNNING || state == GameState.DEATHMATCH;
-    }
+   public boolean isRoundActive() {
+      return this.state == GameState.COUNTDOWN || this.state == GameState.RUNNING || this.state == GameState.DEATHMATCH;
+   }
 
-    public boolean isLavaRising() {
-        return state == GameState.RUNNING || state == GameState.DEATHMATCH;
-    }
+   public Location lobbyLocation() {
+      return this.arenaService.lobbyLocation();
+   }
 
-    public boolean isCombatLive() {
-        return state == GameState.RUNNING || state == GameState.DEATHMATCH;
-    }
+   public boolean isLavaRising() {
+      return this.state == GameState.RUNNING || this.state == GameState.DEATHMATCH;
+   }
 
-    public boolean isPvpEnabled() {
-        return roundPvpEnabled && isCombatLive();
-    }
+   public boolean isCombatLive() {
+      return this.state == GameState.RUNNING || this.state == GameState.DEATHMATCH;
+   }
 
-    public void ensureRoundPvpState() {
-        World world = arenaService.mainWorld();
-        if (world == null || !isRoundActive()) {
-            return;
-        }
+   public boolean isPvpEnabled() {
+      return this.roundPvpEnabled && this.isCombatLive();
+   }
 
-        boolean expected = isPvpEnabled();
-        if (world.getPVP() != expected) {
+   public void ensureRoundPvpState() {
+      World world = this.arenaService.mainWorld();
+      if (world != null && this.isRoundActive()) {
+         boolean expected = this.isPvpEnabled();
+         if (world.getPVP() != expected) {
             world.setPVP(expected);
-            plugin.logGame("Corrected game world PVP: enabled=" + expected + ", state=" + state + ".");
-        }
-        Difficulty expectedDifficulty = pvpDifficulty(expected);
-        if (world.getDifficulty() != expectedDifficulty) {
+            this.plugin.logGame("Corrected game world PVP: enabled=" + expected + ", state=" + this.state + ".");
+         }
+
+         Difficulty expectedDifficulty = this.pvpDifficulty(expected);
+         if (world.getDifficulty() != expectedDifficulty) {
             world.setDifficulty(expectedDifficulty);
-        }
-    }
+         }
+      }
+   }
 
-    public boolean isActivePlayer(Player player) {
-        return activePlayers.contains(player.getUniqueId());
-    }
+   public boolean isActivePlayer(Player player) {
+      return this.activePlayers.contains(player.getUniqueId());
+   }
 
-    public boolean isRoundParticipant(Player player) {
-        return roundParticipants.contains(player.getUniqueId());
-    }
+   public boolean isRoundParticipant(Player player) {
+      return this.roundParticipants.contains(player.getUniqueId());
+   }
 
-    public boolean isEliminated(Player player) {
-        return eliminatedPlayers.contains(player.getUniqueId());
-    }
+   public boolean isEliminated(Player player) {
+      return this.eliminatedPlayers.contains(player.getUniqueId());
+   }
 
-    public boolean canFight(Player player) {
-        return !eliminatedPlayers.contains(player.getUniqueId())
-                && player.getGameMode() != GameMode.SPECTATOR;
-    }
+   public boolean canFight(Player player) {
+      return !this.eliminatedPlayers.contains(player.getUniqueId()) && player.getGameMode() != GameMode.SPECTATOR;
+   }
 
-    public boolean shouldManageGameMode(Player player) {
-        // Everyone, including ops/admins, is treated as a normal player in-game.
-        return true;
-    }
+   public boolean shouldManageGameMode(Player player) {
+      return true;
+   }
 
-    public boolean isAdmin(org.bukkit.command.CommandSender sender) {
-        return sender.isOp() || sender.hasPermission("lavarising.admin");
-    }
+   public boolean isAdmin(CommandSender sender) {
+      return sender.isOp() || sender.hasPermission("lavarising.admin");
+   }
 
-    public List<Player> lobbyPlayers() {
-        return Bukkit.getOnlinePlayers().stream()
-                .filter(player -> player.getGameMode() != GameMode.SPECTATOR)
-                .sorted(Comparator.comparing(Player::getName, String.CASE_INSENSITIVE_ORDER))
-                .collect(Collectors.toList());
-    }
+   /** Event mode (start.eventMode): while an admin is online, rounds only start when an admin starts them. */
+   public boolean isEventMode() {
+      return this.plugin.getConfig().getBoolean("start.eventMode", false);
+   }
 
-    public List<Player> alivePlayers() {
-        return activePlayers.stream()
-                .map(Bukkit::getPlayer)
-                .filter(player -> player != null && player.isOnline() && !player.isDead())
-                .filter(player -> !eliminatedPlayers.contains(player.getUniqueId()))
-                .collect(Collectors.toList());
-    }
+   public boolean hasOnlineAdmin() {
+      return Bukkit.getOnlinePlayers().stream().anyMatch(this::isAdmin);
+   }
 
-    public void showStartingFeedback() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            player.sendTitle(ChatColor.GRAY + "Starting...", "", 5, 120, 20);
-            player.sendActionBar(ChatColor.GRAY + "[Loading World...]");
-        }
-    }
+   public boolean isEventModeLocked() {
+      return this.isEventMode() && this.hasOnlineAdmin();
+   }
 
-    public boolean isVoting() {
-        return currentVote != null;
-    }
+   public List<Player> lobbyPlayers() {
+      return Bukkit.getOnlinePlayers()
+         .stream()
+         .filter(player -> player.getGameMode() != GameMode.SPECTATOR)
+         .sorted(Comparator.comparing(Player::getName, String.CASE_INSENSITIVE_ORDER))
+         .collect(Collectors.toList());
+   }
 
-    public GamemodeVote currentVote() {
-        return currentVote;
-    }
+   public List<Player> alivePlayers() {
+      return this.activePlayers
+         .stream()
+         .<Player>map(Bukkit::getPlayer)
+         .filter(player -> player != null && player.isOnline() && !player.isDead())
+         .filter(player -> !this.eliminatedPlayers.contains(player.getUniqueId()))
+         .collect(Collectors.toList());
+   }
 
-    public GameModeType activeMode() {
-        return activeMode;
-    }
+   public void showStartingFeedback() {
+      for (Player player : Bukkit.getOnlinePlayers()) {
+         player.sendTitle(ChatColor.GRAY + "Starting...", "", 5, 120, 20);
+         player.sendActionBar(ChatColor.GRAY + "[Loading World...]");
+      }
+   }
 
-    private List<Player> votingPlayers() {
-        return Bukkit.getOnlinePlayers().stream()
-                .filter(player -> player.getGameMode() != GameMode.SPECTATOR)
-                .collect(Collectors.toList());
-    }
+   public boolean isVoting() {
+      return this.currentVote != null;
+   }
 
-    public void beginGamemodeVote() {
-        List<GameModeType> options = plugin.gamemodes().enabledModes();
-        if (!plugin.settings().start().gamemodeVote() || options.size() <= 1) {
-            startRoundWithFeedback(options.isEmpty() ? GameModeType.CLASSIC : options.get(0));
+   public GamemodeVote currentVote() {
+      return this.currentVote;
+   }
+
+   public GameModeType activeMode() {
+      return this.activeMode;
+   }
+
+   private List<Player> votingPlayers() {
+      return Bukkit.getOnlinePlayers().stream().filter(player -> player.getGameMode() != GameMode.SPECTATOR).collect(Collectors.toList());
+   }
+
+   public void beginGamemodeVote() {
+      this.beginGamemodeVote(false);
+   }
+
+   public void beginGamemodeVote(boolean forceStart) {
+      if (this.state != GameState.WAITING || this.currentVote != null || this.isStartCountdownActive()) {
+         return;
+      }
+      int lobbyCount = this.lobbyPlayers().size();
+      if (lobbyCount == 0) {
+         this.broadcast(ChatColor.RED + "There must be at least one player in the lobby.");
+         return;
+      }
+      int minPlayers = this.plugin.settings().start().minPlayers();
+      if (!forceStart && lobbyCount < minPlayers) {
+         this.broadcast(ChatColor.RED + "Need " + minPlayers + " players in lobby. Current: " + lobbyCount + ".");
+         return;
+      }
+      List<GameModeType> options = new ArrayList<>(this.plugin.gamemodes().enabledModes());
+      if (options.isEmpty()) {
+         this.broadcast(ChatColor.RED + "Cannot start a round: no gamemodes are enabled. Enable a gamemode and try again.");
+      } else if (!this.plugin.settings().start().gamemodeVote()) {
+         this.startRoundWithFeedback(options.contains(GameModeType.CLASSIC) ? GameModeType.CLASSIC : options.get(0), forceStart);
+      } else {
+         if (options.size() > 9) {
+            options = new ArrayList<>(options.subList(0, 9));
+         }
+
+         int seconds = this.plugin.settings().start().voteSeconds();
+         this.currentVote = new GamemodeVote(this.plugin.gamemodes(), options);
+         this.currentVoteForceStart = forceStart;
+         this.broadcast("" + ChatColor.LIGHT_PURPLE + ChatColor.BOLD + "Vote for the next gamemode!" + ChatColor.RESET + ChatColor.GRAY + " (" + seconds + " seconds)");
+         this.playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, 1.2F);
+
+         for (Player player : this.votingPlayers()) {
+            this.currentVote.open(player);
+         }
+
+         this.scheduleVoteCountdown(seconds);
+         this.tasks.add(Bukkit.getScheduler().runTaskLater(this.plugin, this::finishVote, seconds * 20L));
+      }
+   }
+
+   private void scheduleVoteCountdown(int seconds) {
+      int countdownFrom;
+      int left = countdownFrom = Math.min(10, seconds);
+
+      while (left >= 1) {
+         int secondsLeft = left--;
+         BukkitTask task = Bukkit.getScheduler()
+            .runTaskLater(
+               this.plugin,
+               () -> {
+                  if (this.currentVote != null) {
+                     if (secondsLeft == countdownFrom) {
+                        this.broadcast("" + ChatColor.LIGHT_PURPLE + ChatColor.BOLD + secondsLeft + ChatColor.RESET + ChatColor.GRAY + " seconds left to vote!");
+                        this.playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, 1.4F);
+                     } else {
+                        this.playSound(Sound.BLOCK_NOTE_BLOCK_HAT, 1.0F, secondsLeft <= 3 ? 1.6F : 1.0F);
+                     }
+
+                     for (Player player : this.votingPlayers()) {
+                        player.sendActionBar(
+                           ChatColor.YELLOW
+                              + "Voting ends in "
+                              + ChatColor.WHITE
+                              + secondsLeft
+                              + ChatColor.YELLOW
+                              + " second"
+                              + (secondsLeft == 1 ? "" : "s")
+                              + "!"
+                        );
+                     }
+                  }
+               },
+               (seconds - secondsLeft) * 20L
+            );
+         this.tasks.add(task);
+      }
+   }
+
+   public void openVoteFor(Player player) {
+      if (this.currentVote != null && player.getGameMode() != GameMode.SPECTATOR) {
+         this.currentVote.open(player);
+      }
+   }
+
+   public void cancelVote() {
+      if (this.currentVote != null) {
+         this.currentVote.closeAll();
+         this.currentVote = null;
+      }
+      this.currentVoteForceStart = false;
+   }
+
+   private void finishVote() {
+      if (this.currentVote != null) {
+         GameModeType fallback = this.plugin.gamemodes().isEnabled(GameModeType.CLASSIC) ? GameModeType.CLASSIC : null;
+         GameModeType winner = this.currentVote.winner(this.random, fallback);
+         boolean forceStart = this.currentVoteForceStart;
+         this.cancelVote();
+         if (winner == null || !this.plugin.gamemodes().isEnabled(winner)) {
+            this.broadcast(ChatColor.RED + "Cannot start a round: the chosen gamemode is no longer enabled. Start a new vote.");
             return;
-        }
-        currentVote = new GamemodeVote(plugin.gamemodes(), options);
-        for (Player player : votingPlayers()) {
-            currentVote.open(player);
-        }
-        broadcast(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "VOTE "
-                + ChatColor.RESET + ChatColor.GRAY + "for the next gamemode in the menu!");
-        playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, 1.4F);
-        int seconds = plugin.settings().start().voteSeconds();
-        scheduleVoteCountdown(seconds);
-        BukkitTask end = Bukkit.getScheduler().runTaskLater(plugin, this::finishVote, seconds * 20L);
-        tasks.add(end);
-        plugin.logGame("Gamemode vote opened: options=" + options.stream().map(GameModeType::id).toList()
-                + ", seconds=" + seconds + ".");
-    }
+         }
+         this.broadcast(ChatColor.GRAY + "Gamemode chosen: " + this.plugin.gamemodes().settings(winner).coloredName());
+         this.startRoundWithFeedback(winner, forceStart);
+      }
+   }
 
-    private void scheduleVoteCountdown(int seconds) {
-        // Tick out the final 10 seconds so players hear that voting is about to close.
-        int countdownFrom = Math.min(10, seconds);
-        for (int left = countdownFrom; left >= 1; left--) {
-            int secondsLeft = left;
-            BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (currentVote == null) {
-                    return;
-                }
-                if (secondsLeft == countdownFrom) {
-                    broadcast(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + secondsLeft
-                            + ChatColor.RESET + ChatColor.GRAY + " seconds left to vote!");
-                    playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, 1.4F);
-                } else {
-                    playSound(Sound.BLOCK_NOTE_BLOCK_HAT, 1.0F, secondsLeft <= 3 ? 1.6F : 1.0F);
-                }
-                for (Player player : votingPlayers()) {
-                    player.sendActionBar(ChatColor.YELLOW + "Voting ends in " + ChatColor.WHITE + secondsLeft
-                            + ChatColor.YELLOW + " second" + (secondsLeft == 1 ? "" : "s") + "!");
-                }
-            }, (long) (seconds - secondsLeft) * 20L);
-            tasks.add(task);
-        }
-    }
+   public void startRoundWithFeedback(GameModeType mode) {
+      this.startRoundWithFeedback(mode, false);
+   }
 
-    public void openVoteFor(Player player) {
-        if (currentVote != null && player.getGameMode() != GameMode.SPECTATOR) {
-            currentVote.open(player);
-        }
-    }
+   public void forceStartRoundWithFeedback(GameModeType mode) {
+      this.startRoundWithFeedback(mode, true);
+   }
 
-    public void cancelVote() {
-        if (currentVote != null) {
-            currentVote.closeAll();
-            currentVote = null;
-        }
-    }
+   private void startRoundWithFeedback(GameModeType mode, boolean forceStart) {
+      if (this.state == GameState.WAITING && !this.isStartCountdownActive()) {
+         this.startCountdownPending = true;
+         this.showStartingFeedback();
+         BukkitTask task = Bukkit.getScheduler().runTaskLater(this.plugin, () -> {
+            this.startCountdownPending = false;
+            this.beginStartCountdown(mode, forceStart);
+         }, 2L);
+         this.tasks.add(task);
+      }
+   }
 
-    private void finishVote() {
-        if (currentVote == null) {
-            return;
-        }
-        GameModeType fallback = plugin.gamemodes().isEnabled(GameModeType.CLASSIC) ? GameModeType.CLASSIC : null;
-        GameModeType winner = currentVote.winner(random, fallback);
-        currentVote.closeAll();
-        currentVote = null;
-        broadcast(ChatColor.GRAY + "Gamemode chosen: " + plugin.gamemodes().settings(winner).coloredName());
-        startRoundWithFeedback(winner);
-    }
+   private void beginStartCountdown(GameModeType mode, boolean forceStart) {
+      if (this.state == GameState.WAITING && !this.startCountdownActive) {
+         List<Player> participants = this.lobbyPlayers();
+         if (!participants.isEmpty() && (forceStart || participants.size() >= this.plugin.settings().start().minPlayers())) {
+            this.startCountdownActive = true;
+            this.plugin.announceLavaMatchStarting();
+            int seconds = this.plugin.settings().start().countdownSeconds();
+            this.broadcast(ChatColor.YELLOW + "Floor is Lava starts in " + ChatColor.WHITE + seconds + ChatColor.YELLOW + " seconds.");
+            int[] secondsLeft = new int[]{seconds};
+            BukkitTask[] countdownTask = new BukkitTask[]{null};
+            countdownTask[0] = Bukkit.getScheduler()
+               .runTaskTimer(
+                  this.plugin,
+                  () -> {
+                     if (this.state == GameState.WAITING && this.startCountdownActive) {
+                        List<Player> currentParticipants = this.lobbyPlayers();
+                        if (!currentParticipants.isEmpty() && (forceStart || currentParticipants.size() >= this.plugin.settings().start().minPlayers())) {
+                           if (secondsLeft[0] <= 0) {
+                              this.startCountdownActive = false;
+                              countdownTask[0].cancel();
+                              this.tasks.remove(countdownTask[0]);
+                              StartResult result = this.startRound(mode, forceStart);
+                              if (result != StartResult.STARTED && result != StartResult.SEARCHING) {
+                                 this.broadcast(ChatColor.RED + "Could not start the round: " + this.describeStartFailure(result));
+                              }
+                           } else {
+                              String message = ChatColor.YELLOW
+                                 + "Floor is Lava starting in "
+                                 + ChatColor.WHITE
+                                 + secondsLeft[0]
+                                 + ChatColor.YELLOW
+                                 + " second"
+                                 + (secondsLeft[0] == 1 ? "" : "s")
+                                 + "!";
 
-    public void startRoundWithFeedback(GameModeType mode) {
-        showStartingFeedback();
-        BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            StartResult result = startRound(mode);
-            // SEARCHING means the async arena search is underway; success/failure is
-            // broadcast later from finishStart, so only report the immediate failures here.
-            if (result != StartResult.STARTED && result != StartResult.SEARCHING) {
-                broadcast(ChatColor.RED + "Could not start the round: " + describeStartFailure(result));
-            }
-        }, 2L);
-        tasks.add(task);
-    }
+                              for (Player player : currentParticipants) {
+                                 player.sendActionBar(message);
+                              }
 
-    private String describeStartFailure(StartResult result) {
-        return switch (result) {
-            case ALREADY_ACTIVE -> "a round is already active.";
-            case NO_WORLD -> "the game world is missing.";
-            case NOT_ENOUGH_PLAYERS -> "not enough players are in the lobby.";
-            case NO_ARENA_FOUND -> "no fresh arena could be found.";
-            case SEARCHING -> "searching for an arena.";
-            case STARTED -> "started.";
-        };
-    }
+                              if (secondsLeft[0] <= 5) {
+                                 this.playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, secondsLeft[0] <= 3 ? 1.6F : 1.0F);
+                              }
 
-    private void startSearchActionBar() {
-        stopSearchActionBar(false);
-        arenaSearchFound = false;
-        final int[] frame = {0};
-        searchActionBarTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            if (state != GameState.SEARCHING && !arenaSearchFound) {
-                stopSearchActionBar(true);
-                return;
-            }
+                              secondsLeft[0]--;
+                           }
+                        } else {
+                           this.startCountdownActive = false;
+                           countdownTask[0].cancel();
+                           this.tasks.remove(countdownTask[0]);
+                           this.broadcast(ChatColor.RED + "Floor is Lava start cancelled because there are not enough players.");
+                        }
+                     } else {
+                        countdownTask[0].cancel();
+                        this.tasks.remove(countdownTask[0]);
+                     }
+                  },
+                  0L,
+                  20L
+               );
+            this.tasks.add(countdownTask[0]);
+         }
+      }
+   }
+
+   private String describeStartFailure(StartResult result) {
+      return switch (result) {
+         case ALREADY_ACTIVE -> "a round is already active.";
+         case NO_WORLD -> "the game world is missing.";
+         case NOT_ENOUGH_PLAYERS -> "not enough players are in the lobby.";
+         case NO_ARENA_FOUND -> "no fresh arena could be found.";
+         case SEARCHING -> "searching for an arena.";
+         case STARTED -> "started.";
+      };
+   }
+
+   private void startSearchActionBar() {
+      this.stopSearchActionBar(false);
+      this.arenaSearchFound = false;
+      int[] frame = new int[]{0};
+      this.searchActionBarTask = Bukkit.getScheduler().runTaskTimer(this.plugin, () -> {
+         if (this.state != GameState.SEARCHING && !this.arenaSearchFound) {
+            this.stopSearchActionBar(true);
+         } else {
             String message;
-            if (arenaSearchFound) {
-                message = ChatColor.GREEN + "[ found! ]";
+            if (this.arenaSearchFound) {
+               message = ChatColor.GREEN + "[ found! ]";
             } else {
-                int dots = frame[0] % 4;
-                message = ChatColor.GRAY + "[ searching" + ".".repeat(dots) + " ]";
-                frame[0]++;
+               int dots = frame[0] % 4;
+               message = ChatColor.GRAY + "[ searching" + ".".repeat(dots) + " ]";
+               frame[0]++;
             }
-            for (Player player : lobbyPlayers()) {
-                player.sendActionBar(message);
+
+            for (Player player : this.lobbyPlayers()) {
+               player.sendActionBar(message);
             }
-        }, 0L, 10L);
-    }
+         }
+      }, 0L, 10L);
+   }
 
-    private void markArenaFound() {
-        arenaSearchFound = true;
-        for (Player player : lobbyPlayers()) {
-            player.sendActionBar(ChatColor.GREEN + "[ found! ]");
-        }
-    }
+   private void markArenaFound() {
+      this.arenaSearchFound = true;
 
-    private void stopSearchActionBar(boolean clear) {
-        if (searchActionBarTask != null) {
-            searchActionBarTask.cancel();
-            searchActionBarTask = null;
-        }
-        arenaSearchFound = false;
-        if (clear) {
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                player.sendActionBar(" ");
-            }
-        }
-    }
+      for (Player player : this.lobbyPlayers()) {
+         player.sendActionBar(ChatColor.GREEN + "[ found! ]");
+      }
+   }
 
-    public StartResult startRound(GameModeType mode) {
-        if (state != GameState.WAITING) {
-            return StartResult.ALREADY_ACTIVE;
-        }
+   private void stopSearchActionBar(boolean clear) {
+      if (this.searchActionBarTask != null) {
+         this.searchActionBarTask.cancel();
+         this.searchActionBarTask = null;
+      }
 
-        World world = arenaService.mainWorld();
-        if (world == null) {
+      this.arenaSearchFound = false;
+      if (clear) {
+         for (Player player : Bukkit.getOnlinePlayers()) {
+            player.sendActionBar(" ");
+         }
+      }
+   }
+
+   public StartResult startRound(GameModeType mode) {
+      return this.startRound(mode, false);
+   }
+
+   private StartResult startRound(GameModeType mode, boolean forceStart) {
+      if (this.state != GameState.WAITING) {
+         return StartResult.ALREADY_ACTIVE;
+      } else {
+         World world = this.arenaService.mainWorld();
+         if (world == null) {
             return StartResult.NO_WORLD;
-        }
-
-        List<Player> participants = lobbyPlayers();
-        if (participants.size() < plugin.settings().start().minPlayers()) {
-            plugin.logGame("Start failed: lobbyPlayers=" + participants.size()
-                    + "/" + plugin.settings().start().minPlayers() + ".");
-            return StartResult.NOT_ENOUGH_PLAYERS;
-        }
-
-        activeMode = mode;
-        GamemodeSettings modeSettings = plugin.gamemodes().settings(mode);
-        boolean forceVillage = modeSettings.config().getBoolean("forceVillage", false);
-        java.util.Set<Biome> extraBiomes = modeSettings.config().getBoolean("preferDesert", false)
-                ? desertBiomes() : java.util.Set.of();
-
-        // Search for the arena asynchronously so the main thread never freezes (and players
-        // never time out) while chunks are generated. finishStart runs once it resolves.
-        state = GameState.SEARCHING;
-        broadcast(ChatColor.GRAY + "Finding a fresh arena...");
-        startSearchActionBar();
-        plugin.logGame("Arena search started (async): mode=" + mode.id() + ", forceVillage=" + forceVillage + ".");
-        arenaService.selectArenaAsync(forceVillage, extraBiomes, selection -> finishStart(mode, selection));
-        return StartResult.SEARCHING;
-    }
-
-    // Runs on the main thread once the async arena search resolves. Completes the round
-    // setup, or reverts to WAITING and reports why if no arena/players are available.
-    private void finishStart(GameModeType mode, ArenaSelection selection) {
-        if (state != GameState.SEARCHING) {
-            // A stop/reset happened while searching; discard this stale result.
-            plugin.logGame("Arena search result ignored: state=" + state + ".");
-            stopSearchActionBar(true);
-            return;
-        }
-        World world = arenaService.mainWorld();
-        if (world == null) {
-            broadcast(ChatColor.RED + "Could not start the round: " + describeStartFailure(StartResult.NO_WORLD));
-            stopSearchActionBar(true);
-            state = GameState.WAITING;
-            return;
-        }
-        if (selection == null) {
-            broadcast(ChatColor.RED + "Could not start the round: "
-                    + describeStartFailure(StartResult.NO_ARENA_FOUND));
-            stopSearchActionBar(true);
-            state = GameState.WAITING;
-            return;
-        }
-        markArenaFound();
-        // Players may have left during the search; re-check the lobby before committing.
-        List<Player> participants = lobbyPlayers();
-        if (participants.size() < plugin.settings().start().minPlayers()) {
-            broadcast(ChatColor.RED + "Could not start the round: "
-                    + describeStartFailure(StartResult.NOT_ENOUGH_PLAYERS));
-            stopSearchActionBar(true);
-            state = GameState.WAITING;
-            return;
-        }
-
-        stopTasks();
-        cleanupRoundMemory();
-        activeMode = mode;
-        state = GameState.COUNTDOWN;
-        currentY = plugin.settings().round().startLavaY() - 1;
-        arenaCenter = selection.center();
-        arenaBounds = boundsFor(selection.center());
-        forceLoadedChunks.addAll(arenaService.forceLoadArena(world, selection.center()));
-        arenaStore.remember(selection.center());
-
-        saveWorldState(world);
-        world.setGameRule(GameRule.DO_IMMEDIATE_RESPAWN, false);
-        setRoundPvp(world, false, "countdown");
-        prepareBorder(world, selection.center(), plugin.settings().round().arenaDiameter());
-        applyGamemodeBlock();
-
-        activePlayers.clear();
-        eliminatedPlayers.clear();
-        roundParticipants.clear();
-        participants.forEach(player -> {
-            activePlayers.add(player.getUniqueId());
-            roundParticipants.add(player.getUniqueId());
-        });
-
-        GamemodeSettings modeSettings = plugin.gamemodes().settings(activeMode);
-        if (modeSettings.countRound()) {
-            // Credit all participants with a round at the start so everyone gets counted.
-            for (Player participant : participants) {
-                plugin.leaderboard().recordPlayerRound(participant.getUniqueId(), participant.getName());
+         } else {
+            List<Player> participants = this.lobbyPlayers();
+            if (!forceStart && participants.size() < this.plugin.settings().start().minPlayers()) {
+               this.plugin.logGame("Start failed: lobbyPlayers=" + participants.size() + "/" + this.plugin.settings().start().minPlayers() + ".");
+               return StartResult.NOT_ENOUGH_PLAYERS;
+            } else {
+               this.activeMode = mode;
+               GamemodeSettings modeSettings = this.plugin.gamemodes().settings(mode);
+               boolean forceVillage = modeSettings.config().getBoolean("forceVillage", false);
+               Set<Biome> extraBiomes = modeSettings.config().getBoolean("preferDesert", false) ? this.desertBiomes() : Set.of();
+               this.state = GameState.SEARCHING;
+               this.broadcast(ChatColor.GRAY + "Finding a fresh arena...");
+               this.startSearchActionBar();
+               this.plugin.logGame("Arena search started (async): mode=" + mode.id() + ", forceVillage=" + forceVillage + ".");
+               this.arenaService.selectArenaAsync(forceVillage, extraBiomes, selection -> this.finishStart(mode, selection, forceStart));
+               return StartResult.SEARCHING;
             }
-            plugin.leaderboard().saveStats();
-            plugin.leaderboard().updateDisplay();
-        }
+         }
+      }
+   }
 
-        selectJuggernaut(participants);
-        setupTeamChaos();
-        teleportParticipants(world, participants, selection.center());
-        stopSearchActionBar(true);
-        startBedrockLowGravityLoop();
-        buildTeamChaosWall(world);
-        broadcast(ChatColor.AQUA + "" + ChatColor.BOLD + "NEW ARENA "
-                + ChatColor.RESET + ChatColor.GRAY + "— " + ChatColor.WHITE
-                + capitalizeWords(selection.biome().name()) + ChatColor.DARK_GRAY + " (" + selection.source() + ")");
-        announceGamemode(mode);
-        announceNoBlockRoundIfNeeded();
-        scheduleCountdown();
-        plugin.logGame("Round countdown started: mode=" + mode.id()
-                + ", participants=" + participants.size()
-                + " [" + participants.stream().map(Player::getName).collect(Collectors.joining(", ")) + "]"
-                + ", center=" + selection.center().x() + "," + selection.center().z()
-                + ", biome=" + selection.biome().name()
-                + ", block=" + buildingBlock
-                + ", pvp=false.");
-    }
+   private void finishStart(GameModeType mode, ArenaSelection selection, boolean forceStart) {
+      if (this.state != GameState.SEARCHING) {
+         this.plugin.logGame("Arena search result ignored: state=" + this.state + ".");
+         this.stopSearchActionBar(true);
+      } else {
+         World world = this.arenaService.mainWorld();
+         if (world == null) {
+            this.broadcast(ChatColor.RED + "Could not start the round: " + this.describeStartFailure(StartResult.NO_WORLD));
+            this.stopSearchActionBar(true);
+            this.state = GameState.WAITING;
+         } else if (selection == null) {
+            this.broadcast(ChatColor.RED + "Could not start the round: " + this.describeStartFailure(StartResult.NO_ARENA_FOUND));
+            this.stopSearchActionBar(true);
+            this.state = GameState.WAITING;
+         } else {
+            this.markArenaFound();
+            List<Player> participants = this.lobbyPlayers();
+            if (!forceStart && participants.size() < this.plugin.settings().start().minPlayers()) {
+               this.broadcast(ChatColor.RED + "Could not start the round: " + this.describeStartFailure(StartResult.NOT_ENOUGH_PLAYERS));
+               this.stopSearchActionBar(true);
+               this.state = GameState.WAITING;
+            } else {
+               int clearedBeforeRound = this.clearEveryOnlinePlayerInventory();
+               this.plugin.logGame("Cleared " + clearedBeforeRound + " inventory/ender-chest stacks from every online player before the round.");
+               this.stopTasks();
+               this.cleanupRoundMemory();
+               this.activeMode = mode;
+               this.state = GameState.COUNTDOWN;
+               this.currentRoundId = UUID.randomUUID();
+               this.roundEndEventFired = false;
+               this.currentY = this.roundStartLavaY() - 1;
+               this.arenaCenter = selection.center();
+               this.arenaBounds = this.boundsFor(selection.center());
+               this.forceLoadedChunks.addAll(this.arenaService.forceLoadArena(world, selection.center()));
+               this.arenaStore.remember(selection.center());
+               this.saveWorldState(world);
+               world.setGameRule(GameRule.DO_IMMEDIATE_RESPAWN, true);
+               this.setRoundPvp(world, false, "countdown");
+               this.prepareBorder(world, selection.center(), this.plugin.settings().round().arenaDiameter());
+               this.applyGamemodeBlock();
+               this.activePlayers.clear();
+               this.eliminatedPlayers.clear();
+               this.roundParticipants.clear();
+               participants.forEach(player -> {
+                  this.activePlayers.add(player.getUniqueId());
+                  this.roundParticipants.add(player.getUniqueId());
+               });
+               this.soloRound = participants.size() == 1;
+               GamemodeSettings modeSettings = this.plugin.gamemodes().settings(this.activeMode);
+               if (modeSettings.countRound()) {
+                  for (Player participant : participants) {
+                     this.plugin.leaderboard().recordPlayerRound(participant.getUniqueId(), participant.getName());
+                  }
 
-    private java.util.Set<Biome> desertBiomes() {
-        return java.util.Set.of(Biome.DESERT);
-    }
+                  this.plugin.leaderboard().saveStats();
+                  this.plugin.leaderboard().updateDisplay();
+               }
 
-    public void stopRound(boolean returnPlayersToLobby) {
-        plugin.logGame("=== STOP ROUND START === returnPlayersToLobby=" + returnPlayersToLobby);
-        plugin.logGame("Cancelling vote");
-        cancelVote();
-        plugin.logGame("Cancelling arena search");
-        arenaService.cancelSearch();
-        stopSearchActionBar(true);
-        plugin.logGame("Stopping all tasks");
-        stopTasks();
-        World world = arenaService.mainWorld();
-        plugin.logGame("World: " + (world != null ? world.getName() : "null"));
-        if (world != null) {
-            plugin.logGame("Restoring world state");
-            restoreWorldState(world);
-        }
-        cleanupCelebrationNpcs();
-        plugin.logGame("Releasing force-loaded chunks");
-        arenaService.releaseForceLoadedChunks(forceLoadedChunks);
-        plugin.logGame("Cleaning up round memory");
-        cleanupRoundMemory();
-        state = GameState.WAITING;
-        if (returnPlayersToLobby) {
-            plugin.logGame("Calling finalLobbyCleanup");
-            finalLobbyCleanup();
-        }
-        plugin.logGame("=== STOP ROUND COMPLETE ===");
-    }
+               this.selectJuggernaut(participants);
+               this.setupTeamChaos();
+               this.teleportParticipants(world, participants, selection.center());
+               this.stopSearchActionBar(true);
+               this.startBedrockLowGravityLoop();
+               this.buildTeamChaosWall(world);
+               this.broadcast(
+                  ""
+                     + ChatColor.AQUA
+                     + ChatColor.BOLD
+                     + "NEW ARENA "
+                     + ChatColor.RESET
+                     + ChatColor.GRAY
+                     + "— "
+                     + ChatColor.WHITE
+                     + this.capitalizeWords(selection.biome().name())
+                     + ChatColor.DARK_GRAY
+                     + " ("
+                     + selection.source()
+                     + ")"
+               );
+               if (this.soloRound) {
+                  this.broadcast(
+                     ChatColor.YELLOW
+                        + "Solo round: survive until the lava reaches the top at Y="
+                        + ChatColor.WHITE
+                        + this.plugin.settings().round().maxLavaY()
+                        + ChatColor.YELLOW
+                        + "."
+                  );
+               }
+               this.announceNoBlockRoundIfNeeded();
+               this.beginRound();
+               this.plugin
+                  .logGame(
+                     "Round started after lobby countdown: mode="
+                        + mode.id()
+                        + ", participants="
+                        + participants.size()
+                        + " ["
+                        + participants.stream().<CharSequence>map(Player::getName).collect(Collectors.joining(", "))
+                        + "], center="
+                        + selection.center().x()
+                        + ","
+                        + selection.center().z()
+                        + ", biome="
+                        + selection.biome().name()
+                        + ", block="
+                        + this.buildingBlock
+                        + ", pvp=false."
+                  );
+            }
+         }
+      }
+   }
 
-    public void sendPlayerToLobby(Player player) {
-        plugin.logGame("sendPlayerToLobby() called for: " + player.getName());
-        Location lobby = arenaService.lobbyLocation();
-        plugin.logGame("  - Lobby location: " + (lobby != null ? formatLocation(lobby) : "null"));
-        if (lobby == null || !player.isOnline()) {
-            plugin.logGame("  - ABORT: lobby=" + (lobby != null) + ", online=" + player.isOnline());
-            return;
-        }
-        plugin.logGame("  - Loading lobby chunk");
-        lobby.getChunk().load(true);
-        plugin.logGame("  - Current gamemode: " + player.getGameMode());
-        if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
-            plugin.logGame("  - Setting gamemode to ADVENTURE");
+   private Set<Biome> desertBiomes() {
+      return Set.of(Biome.DESERT);
+   }
+
+   public void stopRound(boolean returnPlayersToLobby) {
+      this.plugin.logGame("=== STOP ROUND START === returnPlayersToLobby=" + returnPlayersToLobby);
+      HashSet<UUID> participantsToClean = new HashSet<>(this.roundParticipants);
+      ArenaBounds arenaToClean = this.arenaBounds;
+      this.plugin.logGame("Cancelling vote");
+      this.cancelVote();
+      this.plugin.logGame("Cancelling arena search");
+      this.arenaService.cancelSearch();
+      this.stopSearchActionBar(true);
+      this.plugin.logGame("Stopping all tasks");
+      this.stopTasks();
+      World world = this.arenaService.mainWorld();
+      this.plugin.logGame("World: " + (world != null ? world.getName() : "null"));
+      if (world != null) {
+         this.plugin.logGame("Restoring world state");
+         this.restoreWorldState(world);
+      }
+
+      this.cleanupCelebrationNpcs();
+      this.plugin.logGame("Releasing force-loaded chunks");
+      this.arenaService.releaseForceLoadedChunks(this.forceLoadedChunks);
+      this.plugin.logGame("Cleaning up round memory");
+      this.cleanupRoundMemory();
+      this.state = GameState.WAITING;
+      if (returnPlayersToLobby) {
+         this.plugin.logGame("Calling finalLobbyCleanup");
+         this.finalLobbyCleanup(participantsToClean, arenaToClean);
+      }
+
+      this.plugin.logGame("=== STOP ROUND COMPLETE ===");
+   }
+
+   public void sendPlayerToLobby(Player player) {
+      this.plugin.logGame("sendPlayerToLobby() called for: " + player.getName());
+      Location lobby = this.arenaService.lobbyLocation();
+      this.plugin.logGame("  - Lobby location: " + (lobby != null ? this.formatLocation(lobby) : "null"));
+      if (lobby != null && player.isOnline()) {
+         this.plugin.logGame("  - Loading lobby chunk");
+         lobby.getChunk().load(true);
+         this.plugin.logGame("  - Current gamemode: " + player.getGameMode());
+         if (player.getGameMode() == GameMode.SPECTATOR || this.shouldManageGameMode(player)) {
+            this.plugin.logGame("  - Setting gamemode to ADVENTURE");
             player.setGameMode(GameMode.ADVENTURE);
-        }
-        plugin.logGame("  - Disabling flight");
-        player.setAllowFlight(false);
-        player.setFlying(false);
-        plugin.logGame("  - Clearing gamemode effects");
-        clearGamemodeEffects(player);
-        plugin.logGame("  - Teleporting to: " + formatLocation(lobby));
-        player.teleport(lobby);
-        plugin.logGame("Lobby teleport complete: player=" + player.getName()
-                + ", op=" + player.isOp()
-                + ", loc=" + formatLocation(lobby) + ".");
-    }
+         }
 
-    public void handleJoin(Player player) {
-        if (state == GameState.WAITING) {
-            sendPlayerToLobby(player);
-            openVoteFor(player);
-            return;
-        }
+         this.plugin.logGame("  - Disabling flight");
+         player.setAllowFlight(false);
+         player.setFlying(false);
+         this.plugin.logGame("  - Clearing gamemode effects");
+         this.clearGamemodeEffects(player);
+         this.plugin.logGame("  - Teleporting to: " + this.formatLocation(lobby));
+         player.teleport(lobby);
+         this.plugin.logGame("Lobby teleport complete: player=" + player.getName() + ", op=" + player.isOp() + ", loc=" + this.formatLocation(lobby) + ".");
+      } else {
+         this.plugin.logGame("  - ABORT: lobby=" + (lobby != null) + ", online=" + player.isOnline());
+      }
+   }
 
-        if (state == GameState.CELEBRATION || state == GameState.SEARCHING) {
-            // Searching: the round hasn't committed yet. Keep them in the lobby so they can
-            // still be picked up as a participant when finishStart re-reads the lobby.
-            sendPlayerToLobby(player);
-            return;
-        }
-
-        if (!activePlayers.contains(player.getUniqueId()) && shouldManageGameMode(player)) {
-            // Joined after the round started: deem them dead so they spectate and can be revived.
-            eliminatedPlayers.add(player.getUniqueId());
-            player.setGameMode(GameMode.SPECTATOR);
-            teleportToLivingPlayer(player);
-            plugin.logGame("Join during active round: " + player.getName() + " deemed eliminated, set to spectator.");
-        }
-    }
-
-    public void handleDeath(Player player) {
-        plugin.logGame("handleDeath() called for: " + player.getName());
-        plugin.logGame("  - Was in activePlayers: " + activePlayers.contains(player.getUniqueId()));
-        if (!activePlayers.remove(player.getUniqueId())) {
-            plugin.logGame("  - Player was not in activePlayers, ignoring");
-            return;
-        }
-        plugin.logGame("  - Removed from activePlayers, adding to eliminatedPlayers");
-        eliminatedPlayers.add(player.getUniqueId());
-        List<Player> alive = alivePlayers();
-        plugin.logGame("Player eliminated: " + player.getName()
-                + ", aliveRemaining=" + alive.size() + ".");
-        plugin.logGame("  - Scheduling checkWinCondition");
-        Bukkit.getScheduler().runTask(plugin, this::checkWinCondition);
-    }
-
-    public void handleRespawn(Player player) {
-        if (!eliminatedPlayers.contains(player.getUniqueId())) {
-            return;
-        }
-        if (state == GameState.CELEBRATION) {
-            // Respawned right as the round ended — join the celebration instead of spectating.
-            prepareCelebrationParticipant(player);
-            return;
-        }
-        // An eliminated player must respawn as a spectator (never alive in the lava arena,
-        // or they die on a loop). eliminatedPlayers is empty once a round is cleaned up,
-        // so this never affects lobby respawns.
-        player.setGameMode(GameMode.SPECTATOR);
-        teleportToLivingPlayer(player);
-        player.sendMessage(ChatColor.GRAY + "You are eliminated. You can spectate until the next round.");
-        plugin.logGame("Respawn after elimination: " + player.getName() + " set to spectator (state=" + state + ").");
-    }
-
-    // Drop a spectator (or late-joiner) on a living player so they're watching the action.
-    private void teleportToLivingPlayer(Player player) {
-        List<Player> alive = alivePlayers();
-        if (!alive.isEmpty()) {
-            player.teleport(alive.get(random.nextInt(alive.size())).getLocation());
-        }
-    }
-
-    public Location spectatorRespawnLocation() {
-        World world = arenaService.mainWorld();
-        if (world == null || arenaCenter == null) {
-            return null;
-        }
-        Location location = arenaService.safeSurfaceLocation(world, arenaCenter.x() + 0.5D, arenaCenter.z() + 0.5D);
-        if (location == null) {
-            location = arenaService.emergencyAboveGround(world, arenaCenter.x() + 0.5D, arenaCenter.z() + 0.5D);
-        }
-        location.setY(Math.min(world.getMaxHeight() - 2, location.getY() + 12.0D));
-        return location;
-    }
-
-    public ReviveResult revive(Player player, Player requestedAnchor) {
-        if (state != GameState.RUNNING && state != GameState.DEATHMATCH) {
-            return new ReviveResult(ReviveStatus.NOT_RUNNING, null);
-        }
-        if (!player.isOnline()) {
-            return new ReviveResult(ReviveStatus.PLAYER_NOT_ONLINE, null);
-        }
-        if (player.isDead()) {
-            return new ReviveResult(ReviveStatus.PLAYER_NOT_RESPAWNED, null);
-        }
-        // Only a player who is actually playing (tracked AND not spectating) counts as
-        // "already alive". A late-join or eliminated spectator must stay revivable.
-        if (activePlayers.contains(player.getUniqueId()) && player.getGameMode() != GameMode.SPECTATOR) {
-            return new ReviveResult(ReviveStatus.ALREADY_ALIVE, null);
-        }
-
-        Player anchor = requestedAnchor;
-        if (anchor != null && !activePlayers.contains(anchor.getUniqueId())) {
-            return new ReviveResult(ReviveStatus.ANCHOR_NOT_ALIVE, anchor);
-        }
-        if (anchor == null) {
-            List<Player> anchors = alivePlayers();
-            if (anchors.isEmpty()) {
-                return new ReviveResult(ReviveStatus.NO_ALIVE_ANCHOR, null);
+   public void handleJoin(Player player) {
+      if (this.state == GameState.WAITING) {
+         this.clearRoundDropItems(player);
+         this.sendPlayerToLobby(player);
+         this.openVoteFor(player);
+      } else if (this.state != GameState.CELEBRATION && this.state != GameState.SEARCHING) {
+         if (this.isRoundActive()) {
+            if (this.spectateArena(player, ChatColor.GRAY + "A round is in progress, so you're spectating. You'll join the lobby when it ends.")) {
+               this.plugin.logGame("Join during active round: " + player.getName() + " is spectating the arena.");
+            } else {
+               this.eliminatedPlayers.remove(player.getUniqueId());
+               this.sendPlayerToLobby(player);
+               this.plugin.logGame("Join during active round: " + player.getName() + " sent to the lava lobby.");
             }
-            anchor = anchors.get(random.nextInt(anchors.size()));
-        }
+         }
+      } else {
+         this.sendPlayerToLobby(player);
+      }
+   }
 
-        eliminatedPlayers.remove(player.getUniqueId());
-        activePlayers.add(player.getUniqueId());
-        roundParticipants.add(player.getUniqueId());
-        if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
-            player.setGameMode(GameMode.SURVIVAL);
-        }
-        player.setFireTicks(0);
-        player.setFallDistance(0.0F);
-        player.teleport(anchor.getLocation());
-        plugin.logGame("Player revived: player=" + player.getName() + ", anchor=" + anchor.getName() + ".");
-        return new ReviveResult(ReviveStatus.REVIVED, anchor);
-    }
+   public void handleDeath(Player player) {
+      this.plugin.logGame("handleDeath() called for: " + player.getName());
+      this.plugin.logGame("  - Was in activePlayers: " + this.activePlayers.contains(player.getUniqueId()));
+      if (!this.activePlayers.remove(player.getUniqueId())) {
+         this.plugin.logGame("  - Player was not in activePlayers, ignoring");
+      } else {
+         this.plugin.logGame("  - Removed from activePlayers, adding to eliminatedPlayers");
+         this.eliminatedPlayers.add(player.getUniqueId());
+         List<Player> alive = this.alivePlayers();
+         this.plugin.logGame("Player eliminated: " + player.getName() + ", aliveRemaining=" + alive.size() + ".");
+         this.plugin.logGame("  - Scheduling checkWinCondition");
+         Bukkit.getScheduler().runTask(this.plugin, this::checkWinCondition);
+      }
+   }
 
-    public void setLavaSpeedBypass(Double seconds) {
-        lavaSpeedBypassSeconds = seconds == null ? null : Math.max(0.05D, Math.min(600.0D, seconds));
-        plugin.logGame("Lava speed bypass=" + (lavaSpeedBypassSeconds == null
-                ? "off"
-                : formatSeconds(lavaSpeedBypassSeconds) + "s") + ".");
-    }
+   public void handleRespawn(Player player) {
+      if (this.eliminatedPlayers.contains(player.getUniqueId())) {
+         if (this.state == GameState.CELEBRATION) {
+            this.prepareCelebrationParticipant(player);
+         } else if (this.isRoundActive() && this.spectateArena(player, ChatColor.GRAY + "You were eliminated. You're spectating until the round ends.")) {
+            this.plugin.logGame("Respawn after elimination: " + player.getName() + " is spectating the arena.");
+         } else {
+            this.eliminatedPlayers.remove(player.getUniqueId());
+            this.sendPlayerToLobby(player);
+            player.sendMessage(ChatColor.GRAY + "You are eliminated and have been returned to the lava lobby.");
+            this.plugin.logGame("Respawn after elimination: " + player.getName() + " returned to the lava lobby.");
+         }
+      }
+   }
 
-    public Double lavaSpeedBypassSeconds() {
-        return lavaSpeedBypassSeconds;
-    }
-
-    public LavaPhase phaseForNextLayer() {
-        return phaseForLayer(currentY + 1);
-    }
-
-    public LavaPhase phaseForLayer(int y) {
-        int layer = Math.min(y, plugin.settings().round().maxLavaY());
-        if (layer >= plugin.settings().round().deathmatchStartY()) {
-            return LavaPhase.DEATHMATCH_TO_TOP;
-        }
-        if (layer >= 100) {
-            return LavaPhase.Y100_TO_DEATHMATCH;
-        }
-        if (layer >= 60) {
-            return LavaPhase.Y60_TO_Y100;
-        }
-        if (layer >= 0) {
-            return LavaPhase.Y0_TO_Y60;
-        }
-        return LavaPhase.START_TO_Y0;
-    }
-
-    public boolean isCoveredByActiveLava(Block block) {
-        return arenaBounds != null
-                && block.getWorld().equals(arenaService.mainWorld())
-                && arenaBounds.contains(block.getX(), block.getZ())
-                && block.getY() >= plugin.settings().round().startLavaY()
-                && block.getY() <= currentY;
-    }
-
-    public boolean forceLavaAtCoveredBlock(Block block) {
-        if (!isCoveredByActiveLava(block) || !isLavaFillTarget(block.getType())) {
+   /**
+    * Puts a dead or late-joining player in spectator mode above the arena (spectators.enabled, default on). They are
+    * not in the round (can't win, can't be counted alive) and go back to the lobby in adventure mode with everyone else
+    * at round end. Returns false (caller falls back to the lobby) when spectating is off or there is no arena.
+    */
+   boolean spectateArena(Player player, String message) {
+      if (!this.plugin.getConfig().getBoolean("spectators.enabled", true)) {
+         return false;
+      } else {
+         Location location = this.spectatorRespawnLocation();
+         if (location == null || !player.isOnline()) {
             return false;
-        }
-        setCoveredBlockToLava(block);
-        return true;
-    }
+         } else {
+            this.clearGamemodeEffects(player);
+            player.setGameMode(GameMode.SPECTATOR);
+            player.teleport(location);
+            player.sendMessage(message);
+            return true;
+         }
+      }
+   }
 
-    public int repairCoveredLavaInChunk(Chunk chunk) {
-        if (!isLavaRising() || arenaBounds == null || currentY < plugin.settings().round().startLavaY()) {
-            return 0;
-        }
-        return repairChunkVerticalRange(chunk,
-                plugin.settings().round().startLavaY(),
-                currentY);
-    }
+   private void teleportToLivingPlayer(Player player) {
+      List<Player> alive = this.alivePlayers();
+      if (!alive.isEmpty()) {
+         player.teleport(alive.get(this.random.nextInt(alive.size())).getLocation());
+      }
+   }
 
-    public void handleSurfaceDifficulty() {
-        World world = arenaService.mainWorld();
-        // Enabling PVP also switches the arena difficulty (peaceful -> combat) via setRoundPvp.
-        // The chat/title announcement is handled by announcePhaseChange() so it stays one message.
-        if (world != null && !roundPvpEnabled && currentY >= plugin.settings().round().pvpEnableY()) {
-            setRoundPvp(world, true, "lava reached Y=" + currentY);
-        }
-    }
+   public Location spectatorRespawnLocation() {
+      World world = this.arenaService.mainWorld();
+      if (world != null && this.arenaCenter != null) {
+         Location location = this.arenaService.safeSurfaceLocation(world, this.arenaCenter.x() + 0.5, this.arenaCenter.z() + 0.5);
+         if (location == null) {
+            location = this.arenaService.emergencyAboveGround(world, this.arenaCenter.x() + 0.5, this.arenaCenter.z() + 0.5);
+         }
 
-    private void teleportParticipants(World world, List<Player> participants, ArenaCenter center) {
-        List<Location> spawns = arenaService.participantSpawns(world, center, participants.size());
-        Map<UUID, Location> teamSpawns = activeMode == GameModeType.TEAM_CHAOS
-                ? computeTeamChaosSpawns(world, center, participants) : null;
-        for (int index = 0; index < participants.size(); index++) {
-            Player player = participants.get(index);
-            Location spawn = teamSpawns != null
-                    ? teamSpawns.getOrDefault(player.getUniqueId(), spawns.get(index))
-                    : spawns.get(index);
-            if (shouldManageGameMode(player)) {
-                player.setGameMode(GameMode.ADVENTURE);
+         location.setY(Math.min((double)(world.getMaxHeight() - 2), location.getY() + 12.0));
+         return location;
+      } else {
+         return null;
+      }
+   }
+
+   public ReviveResult revive(Player player, Player requestedAnchor) {
+      if (this.state != GameState.RUNNING && this.state != GameState.DEATHMATCH) {
+         return new ReviveResult(ReviveStatus.NOT_RUNNING, null);
+      } else if (!player.isOnline()) {
+         return new ReviveResult(ReviveStatus.PLAYER_NOT_ONLINE, null);
+      } else if (player.isDead()) {
+         return new ReviveResult(ReviveStatus.PLAYER_NOT_RESPAWNED, null);
+      } else if (this.activePlayers.contains(player.getUniqueId()) && player.getGameMode() != GameMode.SPECTATOR) {
+         return new ReviveResult(ReviveStatus.ALREADY_ALIVE, null);
+      } else {
+         Player anchor = requestedAnchor;
+         if (requestedAnchor != null && !this.activePlayers.contains(requestedAnchor.getUniqueId())) {
+            return new ReviveResult(ReviveStatus.ANCHOR_NOT_ALIVE, requestedAnchor);
+         } else {
+            if (requestedAnchor == null) {
+               List<Player> anchors = this.alivePlayers();
+               if (anchors.isEmpty()) {
+                  return new ReviveResult(ReviveStatus.NO_ALIVE_ANCHOR, null);
+               }
+
+               anchor = anchors.get(this.random.nextInt(anchors.size()));
             }
-            player.setInvulnerable(false);
-            player.setAllowFlight(false);
-            player.setFlying(false);
-            // Start every round on a clean slate (equivalent to /clear + /effect clear)
-            // so no items or effects (e.g. celebration fire resistance) carry over from
-            // a previous round. Runs before applyStartKit so gamemode kits survive.
-            player.getInventory().clear();
-            for (PotionEffect effect : player.getActivePotionEffects()) {
-                player.removePotionEffect(effect.getType());
+
+            this.eliminatedPlayers.remove(player.getUniqueId());
+            this.activePlayers.add(player.getUniqueId());
+            this.roundParticipants.add(player.getUniqueId());
+            if (player.getGameMode() == GameMode.SPECTATOR || this.shouldManageGameMode(player)) {
+               player.setGameMode(GameMode.SURVIVAL);
             }
+
             player.setFireTicks(0);
             player.setFallDistance(0.0F);
-            player.teleport(spawn);
-            applyStartKit(player);
-            applyGamemodeEffects(player);
-            plugin.logGame("Participant spawn: player=" + player.getName() + ", loc=" + formatLocation(spawn) + ".");
-        }
-    }
+            player.teleport(anchor.getLocation());
+            this.plugin.logGame("Player revived: player=" + player.getName() + ", anchor=" + anchor.getName() + ".");
+            return new ReviveResult(ReviveStatus.REVIVED, anchor);
+         }
+      }
+   }
 
-    private void applyGamemodeBlock() {
-        GamemodeSettings modeSettings = plugin.gamemodes().settings(activeMode);
-        buildingBlock = modeSettings.buildingBlock(plugin.settings().round().defaultBlock());
-        sandMayhemRound = activeMode == GameModeType.SAND_MAYHEM;
-    }
+   public void setLavaSpeedBypass(Double seconds) {
+      this.lavaSpeedBypassSeconds = seconds == null ? null : Math.max(0.05, Math.min(600.0, seconds));
+      this.plugin.logGame("Lava speed bypass=" + (this.lavaSpeedBypassSeconds == null ? "off" : this.formatSeconds(this.lavaSpeedBypassSeconds) + "s") + ".");
+   }
 
-    // Juggernaut mode: one random participant becomes the buffed 1-vs-all target.
-    private void selectJuggernaut(List<Player> participants) {
-        juggernaut = null;
-        juggernautKits = null;
-        if (activeMode != GameModeType.JUGGERNAUT || participants.isEmpty()) {
-            return;
-        }
-        Player chosen = participants.get(random.nextInt(participants.size()));
-        juggernaut = chosen.getUniqueId();
-        juggernautKits = new JuggernautKits(plugin.gamemodes().settings(activeMode).config());
-        setupTeams();
-        broadcast(ChatColor.DARK_RED + "" + ChatColor.BOLD + chosen.getName()
-                + ChatColor.RED + " is the JUGGERNAUT! Everyone else, take them down!");
-        chosen.sendTitle(ChatColor.DARK_RED + "" + ChatColor.BOLD + "JUGGERNAUT",
-                ChatColor.RED + "Double health & gear — survive the horde!", 10, 70, 20);
-        plugin.logGame("Juggernaut selected: " + chosen.getName() + ".");
-    }
+   public Double lavaSpeedBypassSeconds() {
+      return this.lavaSpeedBypassSeconds;
+   }
 
-    public boolean isJuggernaut(Player player) {
-        return activeMode == GameModeType.JUGGERNAUT && player.getUniqueId().equals(juggernaut);
-    }
+   /** Where the lava starts this round: the gamemode's startLavaY, else round.startLavaY (clamped below maxLavaY). */
+   public int roundStartLavaY() {
+      int global = this.plugin.settings().round().startLavaY();
+      int start = this.plugin.gamemodes().settings(this.activeMode).config().getInt("startLavaY", global);
+      return Math.min(start, this.plugin.settings().round().maxLavaY());
+   }
 
-    // Players on the same managed team (hunters, or red/blue) can't damage each other.
-    public boolean isFriendlyFire(Player attacker, Player target) {
-        String team = playerTeams.get(attacker.getUniqueId());
-        return team != null && team.equals(playerTeams.get(target.getUniqueId()));
-    }
+   public LavaPhase phaseForNextLayer() {
+      return this.phaseForLayer(this.currentY + 1);
+   }
 
-    // Red Juggernaut team vs the blue hunters team (no friendly fire among hunters).
-    private void setupTeams() {
-        var manager = Bukkit.getScoreboardManager();
-        if (manager == null) {
-            return;
-        }
-        Scoreboard scoreboard = manager.getMainScoreboard();
-        Team naut = getOrCreateTeam(scoreboard, "lr_naut", ChatColor.RED, true);
-        Team hunters = getOrCreateTeam(scoreboard, "lr_hunters", ChatColor.BLUE, false);
-        clearTeam(naut);
-        clearTeam(hunters);
-        for (UUID id : activePlayers) {
-            Player player = Bukkit.getPlayer(id);
-            if (player == null) {
-                continue;
-            }
-            (id.equals(juggernaut) ? naut : hunters).addEntry(player.getName());
-            playerTeams.put(id, id.equals(juggernaut) ? "lr_naut" : "lr_hunters");
-        }
-    }
+   public LavaPhase phaseForLayer(int y) {
+      int layer = Math.min(y, this.plugin.settings().round().maxLavaY());
+      if (layer >= this.plugin.settings().round().deathmatchStartY()) {
+         return LavaPhase.DEATHMATCH_TO_TOP;
+      } else if (layer >= 100) {
+         return LavaPhase.Y100_TO_DEATHMATCH;
+      } else if (layer >= 60) {
+         return LavaPhase.Y60_TO_Y100;
+      } else {
+         return layer >= 0 ? LavaPhase.Y0_TO_Y60 : LavaPhase.START_TO_Y0;
+      }
+   }
 
-    private Team getOrCreateTeam(Scoreboard scoreboard, String name, ChatColor color, boolean friendlyFire) {
-        Team team = scoreboard.getTeam(name);
-        if (team == null) {
-            team = scoreboard.registerNewTeam(name);
-        }
-        team.setColor(color);
-        team.setAllowFriendlyFire(friendlyFire);
-        return team;
-    }
+   public boolean isCoveredByActiveLava(Block block) {
+      return this.arenaBounds != null
+         && block.getWorld().equals(this.arenaService.mainWorld())
+         && this.arenaBounds.contains(block.getX(), block.getZ())
+         && block.getY() >= this.roundStartLavaY()
+         && block.getY() <= this.currentY;
+   }
 
-    private void clearTeam(Team team) {
-        for (String entry : new ArrayList<>(team.getEntries())) {
-            team.removeEntry(entry);
-        }
-    }
+   public boolean forceLavaAtCoveredBlock(Block block) {
+      if (this.isCoveredByActiveLava(block) && this.isLavaFillTarget(block.getType())) {
+         this.setCoveredBlockToLava(block);
+         return true;
+      } else {
+         return false;
+      }
+   }
 
-    private void removeFromTeams(Player player) {
-        playerTeams.remove(player.getUniqueId());
-        var manager = Bukkit.getScoreboardManager();
-        if (manager == null) {
-            return;
-        }
-        Scoreboard scoreboard = manager.getMainScoreboard();
-        for (String teamName : new String[] {"lr_naut", "lr_hunters", "lr_red", "lr_blue"}) {
-            Team team = scoreboard.getTeam(teamName);
-            if (team != null && team.hasEntry(player.getName())) {
-                team.removeEntry(player.getName());
-            }
-        }
-    }
+   public int repairCoveredLavaInChunk(Chunk chunk) {
+      return this.isLavaRising() && this.arenaBounds != null && this.currentY >= this.roundStartLavaY()
+         ? this.repairChunkVerticalRange(chunk, this.roundStartLavaY(), this.currentY)
+         : 0;
+   }
 
-    // When PVP turns on, give the Juggernaut a glow (red via their team) so everyone can spot them.
-    private void applyJuggernautGlow() {
-        if (activeMode != GameModeType.JUGGERNAUT || juggernaut == null) {
-            return;
-        }
-        Player jugg = Bukkit.getPlayer(juggernaut);
-        if (jugg != null) {
-            jugg.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 20 * 60 * 60, 0, false, false, false));
-        }
-    }
+   public void handleSurfaceDifficulty() {
+      World world = this.arenaService.mainWorld();
+      if (world != null && !this.roundPvpEnabled && this.currentY >= this.plugin.settings().round().pvpEnableY()) {
+         this.setRoundPvp(world, true, "lava reached Y=" + this.currentY);
+      }
+   }
 
-    private void announceJuggernautKill() {
-        playSound(Sound.ENTITY_WITHER_SPAWN, 1.0F, 1.0F);
-        long hunters = activePlayers.stream().filter(id -> !id.equals(juggernaut)).count();
-        Player jugg = juggernaut == null ? null : Bukkit.getPlayer(juggernaut);
-        String hp = jugg == null ? "?" : Integer.toString((int) Math.ceil(jugg.getHealth()));
-        String message = ChatColor.DARK_RED + "☠ " + ChatColor.RED + "Juggernaut HP: " + ChatColor.WHITE + hp
-                + ChatColor.DARK_GRAY + " | " + ChatColor.BLUE + "Blue team left: " + ChatColor.WHITE + hunters;
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            player.sendActionBar(message);
-        }
-    }
+   private void teleportParticipants(World world, List<Player> participants, ArenaCenter center) {
+      List<Location> spawns = this.arenaService.participantSpawns(world, center, participants.size());
+      Map<UUID, Location> teamSpawns = this.activeMode == GameModeType.TEAM_CHAOS ? this.computeTeamChaosSpawns(world, center, participants) : null;
 
-    // ----- Team Chaos (TDM) -----
+      for (int index = 0; index < participants.size(); index++) {
+         Player player = participants.get(index);
+         Location spawn = teamSpawns != null ? teamSpawns.getOrDefault(player.getUniqueId(), spawns.get(index)) : spawns.get(index);
+         if (this.shouldManageGameMode(player)) {
+            player.setGameMode(GameMode.ADVENTURE);
+         }
 
-    private void setupTeamChaos() {
-        if (activeMode != GameModeType.TEAM_CHAOS) {
-            return;
-        }
-        var manager = Bukkit.getScoreboardManager();
-        if (manager == null) {
-            return;
-        }
-        Scoreboard scoreboard = manager.getMainScoreboard();
-        Team red = getOrCreateTeam(scoreboard, "lr_red", ChatColor.RED, false);
-        Team blue = getOrCreateTeam(scoreboard, "lr_blue", ChatColor.BLUE, false);
-        clearTeam(red);
-        clearTeam(blue);
-        List<Player> players = new ArrayList<>();
-        for (UUID id : activePlayers) {
+         player.setInvulnerable(false);
+         player.setAllowFlight(false);
+         player.setFlying(false);
+
+         for (PotionEffect effect : player.getActivePotionEffects()) {
+            player.removePotionEffect(effect.getType());
+         }
+
+         player.setFireTicks(0);
+         player.setFallDistance(0.0F);
+         player.teleport(spawn);
+         this.applyStartKit(player);
+         this.applyGamemodeEffects(player);
+         this.plugin.logGame("Participant spawn: player=" + player.getName() + ", loc=" + this.formatLocation(spawn) + ".");
+      }
+   }
+
+   private void applyGamemodeBlock() {
+      GamemodeSettings modeSettings = this.plugin.gamemodes().settings(this.activeMode);
+      this.buildingBlock = modeSettings.buildingBlock(this.plugin.settings().round().defaultBlock());
+      this.sandMayhemRound = this.activeMode == GameModeType.SAND_MAYHEM;
+   }
+
+   private void selectJuggernaut(List<Player> participants) {
+      this.juggernaut = null;
+      this.juggernautKits = null;
+      if (this.activeMode == GameModeType.JUGGERNAUT && !participants.isEmpty()) {
+         Player chosen = participants.get(this.random.nextInt(participants.size()));
+         this.juggernaut = chosen.getUniqueId();
+         this.juggernautKits = new JuggernautKits(this.plugin.gamemodes().settings(this.activeMode).config());
+         this.setupTeams();
+         this.broadcast("" + ChatColor.DARK_RED + ChatColor.BOLD + chosen.getName() + ChatColor.RED + " is the JUGGERNAUT! Everyone else, take them down!");
+         chosen.sendTitle("" + ChatColor.DARK_RED + ChatColor.BOLD + "JUGGERNAUT", ChatColor.RED + "Double health & gear — survive the horde!", 10, 70, 20);
+         this.plugin.logGame("Juggernaut selected: " + chosen.getName() + ".");
+      }
+   }
+
+   public boolean isJuggernaut(Player player) {
+      return this.activeMode == GameModeType.JUGGERNAUT && player.getUniqueId().equals(this.juggernaut);
+   }
+
+   public boolean isFriendlyFire(Player attacker, Player target) {
+      String team = this.playerTeams.get(attacker.getUniqueId());
+      return team != null && team.equals(this.playerTeams.get(target.getUniqueId()));
+   }
+
+   private void setupTeams() {
+      ScoreboardManager manager = Bukkit.getScoreboardManager();
+      if (manager != null) {
+         Scoreboard scoreboard = manager.getMainScoreboard();
+         Team naut = this.getOrCreateTeam(scoreboard, "lr_naut", ChatColor.RED, true);
+         Team hunters = this.getOrCreateTeam(scoreboard, "lr_hunters", ChatColor.BLUE, false);
+         this.clearTeam(naut);
+         this.clearTeam(hunters);
+
+         for (UUID id : this.activePlayers) {
             Player player = Bukkit.getPlayer(id);
             if (player != null) {
-                players.add(player);
+               (id.equals(this.juggernaut) ? naut : hunters).addEntry(player.getName());
+               this.playerTeams.put(id, id.equals(this.juggernaut) ? "lr_naut" : "lr_hunters");
             }
-        }
-        java.util.Collections.shuffle(players, random);
-        List<Player> reds = new ArrayList<>();
-        List<Player> blues = new ArrayList<>();
-        for (int i = 0; i < players.size(); i++) {
-            Player player = players.get(i);
-            boolean isRed = i % 2 == 0;
-            (isRed ? red : blue).addEntry(player.getName());
-            playerTeams.put(player.getUniqueId(), isRed ? "lr_red" : "lr_blue");
-            (isRed ? reds : blues).add(player);
-        }
-        assignTeamChaosRoles(reds);
-        assignTeamChaosRoles(blues);
-        broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + "TEAM CHAOS! "
-                + ChatColor.RED + "Red " + ChatColor.GRAY + "vs " + ChatColor.BLUE + "Blue"
-                + ChatColor.GRAY + " — the wall drops at lava Y100!");
-    }
+         }
+      }
+   }
 
-    private void assignTeamChaosRoles(List<Player> team) {
-        for (int i = 0; i < team.size(); i++) {
-            String role = i == 0 ? "TNT_BOW" : (i % 2 == 1 ? "BOW" : "SWORD");
-            teamChaosRoles.put(team.get(i).getUniqueId(), role);
-        }
-    }
+   private Team getOrCreateTeam(Scoreboard scoreboard, String name, ChatColor color, boolean friendlyFire) {
+      Team team = scoreboard.getTeam(name);
+      if (team == null) {
+         team = scoreboard.registerNewTeam(name);
+      }
 
-    private Map<UUID, Location> computeTeamChaosSpawns(World world, ArenaCenter center, List<Player> participants) {
-        Map<UUID, Location> result = new HashMap<>();
-        int offset = Math.max(6, plugin.settings().round().arenaDiameter() / 4);
-        int redIndex = 0;
-        int blueIndex = 0;
-        for (Player player : participants) {
-            boolean red = "lr_red".equals(playerTeams.get(player.getUniqueId()));
-            int idx = red ? redIndex++ : blueIndex++;
-            int x = red ? center.x() - offset : center.x() + offset;
-            int z = center.z() + ((idx % 2 == 0 ? 1 : -1) * ((idx + 1) / 2) * 2);
-            Location loc = arenaService.safeSurfaceLocation(world, x + 0.5D, z + 0.5D);
-            if (loc == null) {
-                loc = arenaService.emergencyAboveGround(world, x + 0.5D, z + 0.5D);
+      team.setColor(color);
+      team.setAllowFriendlyFire(friendlyFire);
+      return team;
+   }
+
+   private void clearTeam(Team team) {
+      for (String entry : new ArrayList<>(team.getEntries())) {
+         team.removeEntry(entry);
+      }
+   }
+
+   private void removeFromTeams(Player player) {
+      this.playerTeams.remove(player.getUniqueId());
+      ScoreboardManager manager = Bukkit.getScoreboardManager();
+      if (manager != null) {
+         Scoreboard scoreboard = manager.getMainScoreboard();
+
+         for (String teamName : new String[]{"lr_naut", "lr_hunters", "lr_red", "lr_blue"}) {
+            Team team = scoreboard.getTeam(teamName);
+            if (team != null && team.hasEntry(player.getName())) {
+               team.removeEntry(player.getName());
             }
-            result.put(player.getUniqueId(), loc);
-        }
-        return result;
-    }
+         }
+      }
+   }
 
-    private void giveTeamChaosKit(Player player) {
-        boolean red = "lr_red".equals(playerTeams.get(player.getUniqueId()));
-        int protection = plugin.gamemodes().settings(activeMode).config().getInt("teamChaos.protectionLevel", 1);
-        Color color = red ? Color.RED : Color.BLUE;
-        var inv = player.getInventory();
-        inv.setHelmet(teamArmorPiece(Material.LEATHER_HELMET, color, protection));
-        inv.setChestplate(teamArmorPiece(Material.LEATHER_CHESTPLATE, color, protection));
-        inv.setLeggings(teamArmorPiece(Material.LEATHER_LEGGINGS, color, protection));
-        inv.setBoots(teamArmorPiece(Material.LEATHER_BOOTS, color, protection));
-        switch (teamChaosRoles.getOrDefault(player.getUniqueId(), "SWORD")) {
-            case "TNT_BOW" -> {
-                inv.addItem(makeTntBow());
-                inv.addItem(new ItemStack(Material.ARROW, 1));
+   private void applyJuggernautGlow() {
+      if (this.activeMode == GameModeType.JUGGERNAUT && this.juggernaut != null) {
+         Player jugg = Bukkit.getPlayer(this.juggernaut);
+         if (jugg != null) {
+            jugg.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 72000, 0, false, false, false));
+         }
+      }
+   }
+
+   private void announceJuggernautKill() {
+      this.playSound(Sound.ENTITY_WITHER_SPAWN, 1.0F, 1.0F);
+      long hunters = this.activePlayers.stream().filter(id -> !id.equals(this.juggernaut)).count();
+      Player jugg = this.juggernaut == null ? null : Bukkit.getPlayer(this.juggernaut);
+      String hp = jugg == null ? "?" : Integer.toString((int)Math.ceil(jugg.getHealth()));
+      String message = ChatColor.DARK_RED
+         + "☠ "
+         + ChatColor.RED
+         + "Juggernaut HP: "
+         + ChatColor.WHITE
+         + hp
+         + ChatColor.DARK_GRAY
+         + " | "
+         + ChatColor.BLUE
+         + "Blue team left: "
+         + ChatColor.WHITE
+         + hunters;
+
+      for (Player player : Bukkit.getOnlinePlayers()) {
+         player.sendActionBar(message);
+      }
+   }
+
+   private void setupTeamChaos() {
+      if (this.activeMode == GameModeType.TEAM_CHAOS) {
+         ScoreboardManager manager = Bukkit.getScoreboardManager();
+         if (manager != null) {
+            Scoreboard scoreboard = manager.getMainScoreboard();
+            Team red = this.getOrCreateTeam(scoreboard, "lr_red", ChatColor.RED, false);
+            Team blue = this.getOrCreateTeam(scoreboard, "lr_blue", ChatColor.BLUE, false);
+            this.clearTeam(red);
+            this.clearTeam(blue);
+            ArrayList<Player> players = new ArrayList<>();
+
+            for (UUID id : this.activePlayers) {
+               Player player = Bukkit.getPlayer(id);
+               if (player != null) {
+                  players.add(player);
+               }
             }
-            case "BOW" -> {
-                inv.addItem(new ItemStack(Material.BOW));
-                inv.addItem(new ItemStack(Material.ARROW, 1));
+
+            Collections.shuffle(players, this.random);
+            ArrayList<Player> reds = new ArrayList<>();
+            ArrayList<Player> blues = new ArrayList<>();
+
+            for (int i = 0; i < players.size(); i++) {
+               Player player = players.get(i);
+               boolean isRed = i % 2 == 0;
+               (isRed ? red : blue).addEntry(player.getName());
+               this.playerTeams.put(player.getUniqueId(), isRed ? "lr_red" : "lr_blue");
+               (isRed ? reds : blues).add(player);
             }
-            default -> inv.addItem(new ItemStack(Material.IRON_SWORD));
-        }
-    }
 
-    private ItemStack teamArmorPiece(Material material, Color color, int protection) {
-        ItemStack item = new ItemStack(material);
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            if (meta instanceof LeatherArmorMeta leather) {
-                leather.setColor(color);
-            }
-            meta.addEnchant(Enchantment.BINDING_CURSE, 1, true);
-            if (protection > 0) {
-                meta.addEnchant(Enchantment.PROTECTION, protection, true);
-            }
-            item.setItemMeta(meta);
-        }
-        return item;
-    }
+            this.assignTeamChaosRoles(reds);
+            this.assignTeamChaosRoles(blues);
+            this.broadcast(
+               ""
+                  + ChatColor.GOLD
+                  + ChatColor.BOLD
+                  + "TEAM CHAOS! "
+                  + ChatColor.RED
+                  + "Red "
+                  + ChatColor.GRAY
+                  + "vs "
+                  + ChatColor.BLUE
+                  + "Blue"
+                  + ChatColor.GRAY
+                  + " — the wall drops at lava Y100!"
+            );
+         }
+      }
+   }
 
-    private ItemStack makeTntBow() {
-        ItemStack bow = new ItemStack(Material.BOW);
-        ItemMeta meta = bow.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + "TNT Bow");
-            if (meta instanceof Damageable damageable) {
-                damageable.setDamage(Material.BOW.getMaxDurability() - 1);
-            }
-            bow.setItemMeta(meta);
-        }
-        return bow;
-    }
+   private void assignTeamChaosRoles(List<Player> team) {
+      for (int i = 0; i < team.size(); i++) {
+         String role = i == 0 ? "TNT_BOW" : (i % 2 == 1 ? "BOW" : "SWORD");
+         this.teamChaosRoles.put(team.get(i).getUniqueId(), role);
+      }
+   }
 
-    private void buildTeamChaosWall(World world) {
-        if (activeMode != GameModeType.TEAM_CHAOS || world == null || arenaCenter == null || arenaBounds == null) {
-            return;
-        }
-        var config = plugin.gamemodes().settings(activeMode).config();
-        wallX = arenaCenter.x();
-        wallMinZ = arenaBounds.minZ();
-        wallMaxZExclusive = arenaBounds.maxZExclusive();
-        // Full world height (e.g. -64 .. 180) so nobody can get over or under it.
-        wallBaseY = Math.max(world.getMinHeight(), config.getInt("teamChaos.wallBaseY", -64));
-        wallTopY = Math.min(world.getMaxHeight() - 1, config.getInt("teamChaos.wallTopY", 180));
-        wallActive = true;
-        fillWall(Material.OBSIDIAN, false, null);
-        plugin.logGame("Team Chaos wall building: x=" + wallX + ", z=" + wallMinZ + ".." + wallMaxZExclusive
-                + ", y=" + wallBaseY + ".." + wallTopY + ".");
-    }
+   private Map<UUID, Location> computeTeamChaosSpawns(World world, ArenaCenter center, List<Player> participants) {
+      HashMap<UUID, Location> result = new HashMap<>();
+      int offset = Math.max(6, this.plugin.settings().round().arenaDiameter() / 4);
+      int redIndex = 0;
+      int blueIndex = 0;
 
-    private void maybeRemoveTeamChaosWall() {
-        if (!wallActive) {
-            return;
-        }
-        int removeAt = plugin.gamemodes().settings(activeMode).config().getInt("teamChaos.wallRemoveLavaY", 100);
-        if (currentY < removeAt) {
-            return;
-        }
-        wallActive = false;
-        fillWall(Material.AIR, true, () -> broadcast(ChatColor.GOLD + "" + ChatColor.BOLD
-                + "THE WALL HAS FALLEN! " + ChatColor.GRAY + "Open combat!"));
-        plugin.logGame("Team Chaos wall removal started at lavaY=" + currentY + ".");
-    }
+      for (Player player : participants) {
+         boolean red = "lr_red".equals(this.playerTeams.get(player.getUniqueId()));
+         int idx = red ? redIndex++ : blueIndex++;
+         int x = red ? center.x() - offset : center.x() + offset;
+         int z;
+         Location loc = this.arenaService.safeSurfaceLocation(world, x + 0.5, (z = center.z() + (idx % 2 == 0 ? 1 : -1) * ((idx + 1) / 2) * 2) + 0.5);
+         if (loc == null) {
+            loc = this.arenaService.emergencyAboveGround(world, x + 0.5, z + 0.5);
+         }
 
-    // Build/remove the wall a few Z-columns per tick so a full-height wall doesn't lag-spike.
-    private void fillWall(Material target, boolean onlyObsidian, Runnable onDone) {
-        World world = arenaService.mainWorld();
-        if (world == null) {
-            if (onDone != null) {
-                onDone.run();
-            }
-            return;
-        }
-        int x = wallX;
-        int maxZExclusive = wallMaxZExclusive;
-        int baseY = wallBaseY;
-        int topY = wallTopY;
-        BukkitTask task = new BukkitRunnable() {
-            int z = wallMinZ;
+         result.put(player.getUniqueId(), loc);
+      }
 
-            @Override
-            public void run() {
-                for (int processed = 0; processed < 8 && z < maxZExclusive; processed++, z++) {
-                    for (int y = baseY; y <= topY; y++) {
-                        Block block = world.getBlockAt(x, y, z);
-                        if (!onlyObsidian || block.getType() == Material.OBSIDIAN) {
-                            block.setType(target, false);
-                        }
-                    }
-                }
-                if (z >= maxZExclusive) {
-                    cancel();
-                    if (onDone != null) {
-                        onDone.run();
-                    }
-                }
-            }
-        }.runTaskTimer(plugin, 0L, 1L);
-        tasks.add(task);
-    }
+      return result;
+   }
 
-    // Per-round body effects: player size (Tiny), floaty movement (Low Gravity), Juggernaut health.
-    private void applyGamemodeEffects(Player player) {
-        var config = plugin.gamemodes().settings(activeMode).config();
-        setScale(player, config.getDouble("scale", 1.0D));
-        // Long duration; the round-end cleanup clears it well before it expires.
-        int ticks = 20 * 60 * 60;
-        if (activeMode == GameModeType.LOW_GRAVITY || config.getBoolean("slowFalling", false)) {
-            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, ticks, 0, false, false, false));
-        }
-        int jumpBoost = config.getInt("jumpBoostLevel", 0);
-        if (activeMode == GameModeType.LOW_GRAVITY && bedrockLowGravityFallbackEnabled()
-                && bedrockPlayerDetector.isBedrockPlayer(player)) {
-            jumpBoost = Math.max(jumpBoost, config.getInt("bedrockFallback.jumpBoostLevel", 3));
-            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, ticks,
-                    Math.max(0, config.getInt("bedrockFallback.slowFallingLevel", 1) - 1),
-                    false, false, false));
-        }
-        if (jumpBoost > 0) {
-            player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ticks, jumpBoost - 1,
-                    false, false, false));
-        }
-        // Juggernaut: the chosen player gets double max health + damage resistance (1 vs all).
-        double maxHealth = 20.0D;
-        if (activeMode == GameModeType.JUGGERNAUT && player.getUniqueId().equals(juggernaut)) {
-            maxHealth = 20.0D * config.getDouble("juggernautHealthMultiplier", 2.0D);
-            int resistance = config.getInt("juggernautResistanceLevel", 2);
-            if (resistance > 0) {
-                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, ticks, resistance - 1,
-                        false, false, false));
-            }
-        }
-        setMaxHealth(player, maxHealth);
-        if (maxHealth > 20.0D) {
-            player.setHealth(maxHealth);
-        }
-        // Generic per-gamemode attribute overrides from the config's "attributes:" section.
-        resetConfiguredAttributes(player);
-        applyConfiguredAttributes(player);
-    }
+   private void giveTeamChaosKit(Player player) {
+      boolean red = "lr_red".equals(this.playerTeams.get(player.getUniqueId()));
+      int protection = this.plugin.gamemodes().settings(this.activeMode).config().getInt("teamChaos.protectionLevel", 1);
+      Color color = red ? Color.RED : Color.BLUE;
+      PlayerInventory inv = player.getInventory();
+      inv.setHelmet(this.teamArmorPiece(Material.LEATHER_HELMET, color, protection));
+      inv.setChestplate(this.teamArmorPiece(Material.LEATHER_CHESTPLATE, color, protection));
+      inv.setLeggings(this.teamArmorPiece(Material.LEATHER_LEGGINGS, color, protection));
+      inv.setBoots(this.teamArmorPiece(Material.LEATHER_BOOTS, color, protection));
+      String var6 = this.teamChaosRoles.getOrDefault(player.getUniqueId(), "SWORD");
+      switch (var6) {
+         case "TNT_BOW":
+            inv.addItem(new ItemStack[]{this.makeTntBow()});
+            inv.addItem(new ItemStack[]{new ItemStack(Material.ARROW, 1)});
+            break;
+         case "BOW":
+            inv.addItem(new ItemStack[]{new ItemStack(Material.BOW)});
+            inv.addItem(new ItemStack[]{new ItemStack(Material.ARROW, 1)});
+            break;
+         default:
+            inv.addItem(new ItemStack[]{new ItemStack(Material.IRON_SWORD)});
+      }
+   }
 
-    private boolean bedrockLowGravityFallbackEnabled() {
-        return plugin.gamemodes().settings(GameModeType.LOW_GRAVITY).config()
-                .getBoolean("bedrockFallback.enabled", true);
-    }
+   private ItemStack teamArmorPiece(Material material, Color color, int protection) {
+      ItemStack item = new ItemStack(material);
+      ItemMeta meta = item.getItemMeta();
+      if (meta != null) {
+         if (meta instanceof LeatherArmorMeta leather) {
+            leather.setColor(color);
+         }
 
-    private void startBedrockLowGravityLoop() {
-        if (activeMode != GameModeType.LOW_GRAVITY || !bedrockLowGravityFallbackEnabled()) {
-            return;
-        }
-        var config = plugin.gamemodes().settings(GameModeType.LOW_GRAVITY).config();
-        double maxFallSpeed = -Math.abs(config.getDouble("bedrockFallback.maxFallSpeed", 0.12D));
-        BukkitTask task = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (activeMode != GameModeType.LOW_GRAVITY || !isRoundActive()) {
-                    cancel();
-                    return;
-                }
-                for (Player player : alivePlayers()) {
-                    if (!bedrockPlayerDetector.isBedrockPlayer(player) || player.isOnGround()
-                            || player.isFlying() || player.isGliding()) {
-                        continue;
-                    }
-                    Vector velocity = player.getVelocity();
-                    if (velocity.getY() < maxFallSpeed) {
-                        player.setVelocity(velocity.setY(maxFallSpeed));
-                    }
-                }
-            }
-        }.runTaskTimer(plugin, 0L, Math.max(1L, config.getLong("bedrockFallback.velocityIntervalTicks", 2L)));
-        tasks.add(task);
-    }
+         meta.addEnchant(Enchantment.BINDING_CURSE, 1, true);
+         if (protection > 0) {
+            meta.addEnchant(Enchantment.PROTECTION, protection, true);
+         }
 
-    private void clearGamemodeEffects(Player player) {
-        plugin.logGame("clearGamemodeEffects() for: " + player.getName());
-        plugin.logGame("  - Resetting scale to 1.0");
-        setScale(player, 1.0D);
-        plugin.logGame("  - Resetting max health to 20.0");
-        setMaxHealth(player, 20.0D);
-        plugin.logGame("  - Removing potion effects");
-        player.removePotionEffect(PotionEffectType.SLOW_FALLING);
-        player.removePotionEffect(PotionEffectType.JUMP_BOOST);
-        player.removePotionEffect(PotionEffectType.FIRE_RESISTANCE);
-        player.removePotionEffect(PotionEffectType.RESISTANCE);
-        player.removePotionEffect(PotionEffectType.ABSORPTION);
-        player.removePotionEffect(PotionEffectType.REGENERATION);
-        player.removePotionEffect(PotionEffectType.GLOWING);
-        plugin.logGame("  - Removing from teams");
-        removeFromTeams(player);
-        plugin.logGame("  - Resetting configured attributes");
-        resetConfiguredAttributes(player);
-        plugin.logGame("clearGamemodeEffects() complete");
-    }
+         item.setItemMeta(meta);
+      }
 
-    // Enchanted-golden-apple effects during the celebration so flyers don't burn up and die.
-    private void applyCelebrationEffects(Player player) {
-        int ticks = (plugin.settings().celebration().seconds() + 10) * 20;
-        player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ticks, 0, false, false, false));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, ticks, 0, false, false, false));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, ticks, 3, false, false, false));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, ticks, 1, false, false, false));
-    }
+      return item;
+   }
 
-    private void setScale(Player player, double scale) {
-        var attribute = player.getAttribute(Attribute.SCALE);
-        if (attribute != null) {
-            attribute.setBaseValue(Math.max(0.0625D, Math.min(16.0D, scale)));
-        }
-    }
+   private ItemStack makeTntBow() {
+      ItemStack bow = new ItemStack(Material.BOW);
+      ItemMeta meta = bow.getItemMeta();
+      if (meta != null) {
+         meta.setDisplayName("" + ChatColor.RED + ChatColor.BOLD + "TNT Bow");
+         if (meta instanceof Damageable damageable) {
+            damageable.setDamage(Material.BOW.getMaxDurability() - 1);
+         }
 
-    private void setMaxHealth(Player player, double maxHealth) {
-        var attribute = player.getAttribute(Attribute.MAX_HEALTH);
-        if (attribute != null) {
-            attribute.setBaseValue(maxHealth);
-            if (player.getHealth() > maxHealth) {
-                player.setHealth(maxHealth);
-            }
-        }
-    }
+         bow.setItemMeta(meta);
+      }
 
-    // Applies any attributes listed under the gamemode config's "attributes:" section,
-    // e.g. gravity, jump_strength, safe_fall_distance, movement_speed, attack_damage.
-    private void applyConfiguredAttributes(Player player) {
-        var section = plugin.gamemodes().settings(activeMode).config().getConfigurationSection("attributes");
-        if (section == null) {
-            return;
-        }
-        for (String key : section.getKeys(false)) {
-            Attribute attribute = resolveAttribute(key);
-            if (attribute == null) {
-                plugin.getLogger().warning("[LavaRising] Unknown attribute '" + key + "' in "
-                        + activeMode.id() + ".yml");
-                continue;
-            }
-            var instance = player.getAttribute(attribute);
-            if (instance != null) {
-                instance.setBaseValue(section.getDouble(key));
-                managedAttributes.add(attribute);
-            }
-        }
-    }
+      return bow;
+   }
 
-    private void resetConfiguredAttributes(Player player) {
-        for (Attribute attribute : managedAttributes) {
-            var instance = player.getAttribute(attribute);
-            if (instance != null) {
-                instance.setBaseValue(instance.getDefaultValue());
-            }
-        }
-    }
+   private void buildTeamChaosWall(World world) {
+      if (this.activeMode == GameModeType.TEAM_CHAOS && world != null && this.arenaCenter != null && this.arenaBounds != null) {
+         FileConfiguration config = this.plugin.gamemodes().settings(this.activeMode).config();
+         this.wallX = this.arenaCenter.x();
+         this.wallMinZ = this.arenaBounds.minZ();
+         this.wallMaxZExclusive = this.arenaBounds.maxZExclusive();
+         this.wallBaseY = Math.max(world.getMinHeight(), config.getInt("teamChaos.wallBaseY", -64));
+         this.wallTopY = Math.min(world.getMaxHeight() - 1, config.getInt("teamChaos.wallTopY", 180));
+         this.wallActive = true;
+         this.fillWall(Material.OBSIDIAN, false, null);
+         this.plugin
+            .logGame(
+               "Team Chaos wall building: x="
+                  + this.wallX
+                  + ", z="
+                  + this.wallMinZ
+                  + ".."
+                  + this.wallMaxZExclusive
+                  + ", y="
+                  + this.wallBaseY
+                  + ".."
+                  + this.wallTopY
+                  + "."
+            );
+      }
+   }
 
-    private Attribute resolveAttribute(String key) {
-        try {
-            String name = key.trim().toLowerCase(Locale.ROOT);
-            if (name.startsWith("minecraft:")) {
-                name = name.substring("minecraft:".length());
-            }
-            return Registry.ATTRIBUTE.get(NamespacedKey.minecraft(name));
-        } catch (RuntimeException ex) {
-            return null;
-        }
-    }
-
-    private void announceGamemode(GameModeType mode) {
-        GamemodeSettings modeSettings = plugin.gamemodes().settings(mode);
-        broadcast(ChatColor.GRAY + "Gamemode: " + modeSettings.coloredName());
-        List<String> description = modeSettings.description();
-        String subtitle = description.isEmpty() ? "" : ChatColor.GRAY + description.get(0);
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            player.sendTitle(modeSettings.coloredName(), subtitle, 10, 60, 20);
-        }
-        plugin.logGame("Gamemode announced: " + mode.id() + ".");
-    }
-
-    private void announceNoBlockRoundIfNeeded() {
-        if (buildingBlocksGivenThisRound()) {
-            return;
-        }
-        broadcast(ChatColor.RED + "" + ChatColor.BOLD
-                + "NO BLOCKS ARE GIVEN THIS ROUND, GATHER YOUR OWN!");
-    }
-
-    private boolean buildingBlocksGivenThisRound() {
-        LavaConfig.Round round = plugin.settings().round();
-        return plugin.gamemodes().settings(activeMode).givesBuildingBlocks()
-                && round.giveBlocks()
-                && round.blockGiveRate() > 0
-                && round.maxGivenBlocks() > 0;
-    }
-
-    private void scheduleCountdown() {
-        int seconds = plugin.settings().start().countdownSeconds();
-        for (int left = seconds; left >= 1; left--) {
-            if (left > 10 && left % 5 != 0) {
-                continue;
-            }
-            if (left < 10 || left == 10 || left % 5 == 0) {
-                int secondsLeft = left;
-                BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                    if (state == GameState.COUNTDOWN) {
-                        broadcast(ChatColor.YELLOW + "Game starting in " + ChatColor.WHITE + secondsLeft
-                                + ChatColor.YELLOW + " second" + (secondsLeft == 1 ? "" : "s") + ".");
-                        playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, secondsLeft <= 3 ? 1.6F : 1.0F);
-                    }
-                }, (long) (seconds - left) * 20L);
-                tasks.add(task);
-            }
-        }
-
-        BukkitTask begin = Bukkit.getScheduler().runTaskLater(plugin, this::beginRound, seconds * 20L);
-        tasks.add(begin);
-    }
-
-    private void beginRound() {
-        if (state != GameState.COUNTDOWN) {
-            return;
-        }
-
-        state = GameState.RUNNING;
-        World world = arenaService.mainWorld();
-        setRoundPvp(world, false, "round live until lava Y=" + plugin.settings().round().pvpEnableY());
-        for (Player player : alivePlayers()) {
-            if (shouldManageGameMode(player)) {
-                player.setGameMode(GameMode.SURVIVAL);
-            }
-        }
-        broadcast(ChatColor.RED + "" + ChatColor.BOLD + "LAVA RISING HAS STARTED!");
-        startActionBarLoop();
-        scheduleIntegrityLoop();
-        startLuckyLoop();
-        scheduleNextLavaRise();
-        plugin.logGame("Round live: pvp=false until lavaY=" + plugin.settings().round().pvpEnableY()
-                + ", lavaStartY=" + plugin.settings().round().startLavaY()
-                + ", deathmatchStartY=" + plugin.settings().round().deathmatchStartY()
-                + ", maxY=" + plugin.settings().round().maxLavaY() + ".");
-    }
-
-    private void scheduleNextLavaRise() {
-        if (!isLavaRising() || currentY >= plugin.settings().round().maxLavaY()) {
-            return;
-        }
-        LavaPhase phase = phaseForNextLayer();
-        double seconds = lavaSpeedBypassSeconds == null ? plugin.settings().lavaSpeed(phase) : lavaSpeedBypassSeconds;
-        long delay = Math.max(1L, Math.round(seconds * 20.0D));
-        BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (!isLavaRising() || currentY >= plugin.settings().round().maxLavaY()) {
-                return;
-            }
-            currentY++;
-            if (state == GameState.RUNNING && currentY >= plugin.settings().round().deathmatchStartY()) {
-                startDeathmatch();
-            }
-            maybeRemoveTeamChaosWall();
-            handleSurfaceDifficulty();
-            announcePhaseChange();
-            fillLavaLayerBatched(currentY, seconds, () -> {
-                broadcastMilestone(currentY);
-                giveRoundBlocks();
-                if (plugin.settings().round().clearItemsOnLavaRise()) {
-                    clearDroppedItems();
-                }
-                checkWinCondition();
-                scheduleNextLavaRise();
-            });
-        }, delay);
-        tasks.add(task);
-    }
-
-    private void fillLavaLayerBatched(int y, double secondsPerLayer, Runnable whenDone) {
-        if (arenaBounds == null || arenaCenter == null) {
-            whenDone.run();
-            return;
-        }
-
-        Queue<ChunkKey> chunks = arenaChunks();
-        int chunksThisTick = lavaChunkBudgetFor(secondsPerLayer);
-        if (chunksThisTick >= chunks.size()) {
-            int changed = 0;
-            while (!chunks.isEmpty()) {
-                ChunkKey key = chunks.remove();
-                World world = Bukkit.getWorld(key.worldName());
-                if (world != null) {
-                    changed += fillLavaLayerInChunk(world.getChunkAt(key.x(), key.z()), y);
-                }
-            }
-            plugin.logGame("Lava layer filled: y=" + y + ", changedBlocks=" + changed
-                    + ", phase=" + phaseForNextLayer().configKey()
-                    + ", chunksPerTick=instant"
-                    + ", alive=" + alivePlayers().size() + ".");
-            whenDone.run();
-            return;
-        }
-
-        BukkitRunnable runnable = new BukkitRunnable() {
-            private int changed;
-
-            @Override
-            public void run() {
-                if (!isLavaRising()) {
-                    cancel();
-                    return;
-                }
-
-                for (int i = 0; i < chunksThisTick && !chunks.isEmpty(); i++) {
-                    ChunkKey key = chunks.remove();
-                    World world = Bukkit.getWorld(key.worldName());
-                    if (world == null) {
-                        continue;
-                    }
-                    changed += fillLavaLayerInChunk(world.getChunkAt(key.x(), key.z()), y);
-                }
-
-                if (chunks.isEmpty()) {
-                    cancel();
-                    plugin.logGame("Lava layer filled: y=" + y + ", changedBlocks=" + changed
-                            + ", phase=" + phaseForNextLayer().configKey()
-                            + ", chunksPerTick=" + chunksThisTick
-                            + ", alive=" + alivePlayers().size() + ".");
-                    whenDone.run();
-                }
-            }
-        };
-        BukkitTask task = runnable.runTaskTimer(plugin, 0L, 1L);
-        tasks.add(task);
-    }
-
-    private int lavaChunkBudgetFor(double secondsPerLayer) {
-        LavaConfig.Performance performance = plugin.settings().performance();
-        // Any manual /lava bypass fills instantly so the chosen speed (e.g. 0.5s) is accurate,
-        // just like the very fast speeds; otherwise only sub-threshold speeds get the fast budget.
-        if (lavaSpeedBypassSeconds != null || secondsPerLayer <= performance.fastLavaSpeedThreshold()) {
-            return Math.max(performance.lavaChunksPerTick(), performance.fastLavaChunksPerTick());
-        }
-        return performance.lavaChunksPerTick();
-    }
-
-    private int fillLavaLayerInChunk(Chunk chunk, int y) {
-        if (arenaBounds == null) {
-            return 0;
-        }
-        int minX = Math.max(arenaBounds.minX(), chunk.getX() << 4);
-        int maxX = Math.min(arenaBounds.maxXExclusive() - 1, (chunk.getX() << 4) + 15);
-        int minZ = Math.max(arenaBounds.minZ(), chunk.getZ() << 4);
-        int maxZ = Math.min(arenaBounds.maxZExclusive() - 1, (chunk.getZ() << 4) + 15);
-        int changed = 0;
-        World world = chunk.getWorld();
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                Block block = world.getBlockAt(x, y, z);
-                if (isLavaFillTarget(block.getType())) {
-                    setCoveredBlockToLava(block);
-                    changed++;
-                }
-            }
-        }
-        return changed;
-    }
-
-    private void scheduleIntegrityLoop() {
-        BukkitTask task = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!isLavaRising() || arenaBounds == null || currentY < plugin.settings().round().startLavaY()) {
-                    return;
-                }
-                if (integrityQueue.isEmpty()) {
-                    integrityQueue.addAll(arenaChunks());
-                }
-                int repairs = 0;
-                int limit = plugin.settings().performance().integrityChunksPerTick();
-                for (int i = 0; i < limit && !integrityQueue.isEmpty(); i++) {
-                    ChunkKey key = integrityQueue.remove();
-                    World world = Bukkit.getWorld(key.worldName());
-                    if (world != null && world.isChunkLoaded(key.x(), key.z())) {
-                        int startY = integrityRepairCursor.getOrDefault(key, plugin.settings().round().startLavaY());
-                        int endY = Math.min(currentY, startY + plugin.settings().performance().integrityVerticalBatch() - 1);
-                        repairs += repairChunkVerticalRange(world.getChunkAt(key.x(), key.z()), startY, endY);
-                        if (endY >= currentY) {
-                            integrityRepairCursor.put(key, plugin.settings().round().startLavaY());
-                        } else {
-                            integrityRepairCursor.put(key, endY + 1);
-                            integrityQueue.add(key);
-                        }
-                    }
-                }
-                if (repairs > 0) {
-                    plugin.logGame("Lava integrity background repair: repairedBlocks=" + repairs + ".");
-                }
-            }
-        }.runTaskTimer(plugin, 40L, 40L);
-        tasks.add(task);
-    }
-
-    private int repairChunkVerticalRange(Chunk chunk, int minY, int maxY) {
-        if (arenaBounds == null) {
-            return 0;
-        }
-        World world = chunk.getWorld();
-        int minX = Math.max(arenaBounds.minX(), chunk.getX() << 4);
-        int maxX = Math.min(arenaBounds.maxXExclusive() - 1, (chunk.getX() << 4) + 15);
-        int minZ = Math.max(arenaBounds.minZ(), chunk.getZ() << 4);
-        int maxZ = Math.min(arenaBounds.maxZExclusive() - 1, (chunk.getZ() << 4) + 15);
-        int yStart = Math.max(minY, world.getMinHeight());
-        int yEnd = Math.min(maxY, world.getMaxHeight() - 1);
-        int changed = 0;
-        for (int y = yStart; y <= yEnd; y++) {
-            for (int x = minX; x <= maxX; x++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    Block block = world.getBlockAt(x, y, z);
-                    if (isLavaFillTarget(block.getType())) {
-                        setCoveredBlockToLava(block);
-                        changed++;
-                    }
-                }
-            }
-        }
-        return changed;
-    }
-
-    private void startDeathmatch() {
-        if (state != GameState.RUNNING) {
-            return;
-        }
-        state = GameState.DEATHMATCH;
-        World world = arenaService.mainWorld();
-        if (world != null && arenaCenter != null) {
-            setRoundPvp(world, true, "deathmatch");
-            WorldBorder border = world.getWorldBorder();
-            border.setDamageAmount(plugin.settings().deathmatch().borderDamage() ? 0.2D : 0.0D);
-            border.setCenter(arenaCenter.x() + 0.5D, arenaCenter.z() + 0.5D);
-            border.setSize(plugin.settings().deathmatch().borderDiameter(),
-                    TimeUnit.SECONDS,
-                    plugin.settings().deathmatch().borderShrinkSeconds());
-        }
-        // The deathmatch banner is sent as one styled message by announcePhaseChange().
-        plugin.logGame("Deathmatch started at lavaY=" + currentY + "; lava continues rising.");
-    }
-
-    private void startActionBarLoop() {
-        BukkitTask task = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!isLavaRising()) {
-                    cancel();
-                    return;
-                }
-                ensureRoundPvpState();
-                String pvp = isPvpEnabled() ? ChatColor.GREEN + "ON" : ChatColor.RED + "OFF";
-                String message = ChatColor.RED + "Lava Y " + ChatColor.WHITE + currentY
-                        + ChatColor.DARK_GRAY + " | " + ChatColor.GRAY + "PVP " + pvp;
-                for (Player player : Bukkit.getOnlinePlayers()) {
-                    player.sendActionBar(message);
-                }
-            }
-        }.runTaskTimer(plugin, 0L, 20L);
-        tasks.add(task);
-    }
-
-    private void giveRoundBlocks() {
-        if (!buildingBlocksGivenThisRound()) {
-            return;
-        }
-        LavaConfig.Round round = plugin.settings().round();
-        int juggernautMultiplier = activeMode == GameModeType.JUGGERNAUT
-                ? Math.max(1, plugin.gamemodes().settings(activeMode).config().getInt("juggernautBlockMultiplier", 2))
-                : 1;
-        for (Player player : alivePlayers()) {
-            int multiplier = player.getUniqueId().equals(juggernaut) ? juggernautMultiplier : 1;
-            int currentAmount = countMaterial(player, buildingBlock);
-            int missing = round.maxGivenBlocks() * multiplier - currentAmount;
-            if (missing <= 0) {
-                continue;
-            }
-            int amount = Math.min(round.blockGiveRate() * multiplier, missing);
-            player.getInventory().addItem(new ItemStack(buildingBlock, amount));
-        }
-    }
-
-    private void applyStartKit(Player player) {
-        var config = plugin.gamemodes().settings(activeMode).config();
-        if (activeMode == GameModeType.RANGE_RAMPAGE) {
-            if (config.getBoolean("startBow", true)) {
-                ItemStack bow = new ItemStack(Material.BOW);
-                int punch = config.getInt("bowPunchLevel", 1);
-                if (punch > 0) {
-                    bow.addUnsafeEnchantment(Enchantment.PUNCH, punch);
-                }
-                player.getInventory().addItem(bow);
-            }
-            int arrows = config.getInt("startArrows", 8);
-            if (arrows > 0) {
-                player.getInventory().addItem(new ItemStack(Material.ARROW, arrows));
-            }
-        } else if (activeMode == GameModeType.JUGGERNAUT && player.getUniqueId().equals(juggernaut)) {
-            // Only the Juggernaut gets gear (a random kit) — everyone else starts with nothing.
-            if (juggernautKits != null && !juggernautKits.isEmpty()) {
-                juggernautKits.giveRandom(player, random);
+   private void maybeRemoveTeamChaosWall() {
+      if (this.wallActive) {
+         FileConfiguration config = this.plugin.gamemodes().settings(this.activeMode).config();
+         int removeAt = config.getInt("teamChaos.wallRemoveLavaY", 100);
+         if (this.currentY >= removeAt) {
+            this.wallActive = false;
+            int warning = Math.max(0, config.getInt("teamChaos.wallWarningSeconds", 10));
+            this.plugin.logGame("Team Chaos wall warning started at lavaY=" + this.currentY + " (" + warning + "s).");
+            if (warning == 0) {
+               this.dropTeamChaosWall();
             } else {
-                // Fallback if no kits are configured: the classic wither-skull set.
-                int iron = config.getInt("juggernautIron", 8);
-                if (iron > 0) {
-                    player.getInventory().addItem(new ItemStack(Material.IRON_INGOT, iron));
-                }
-                player.getInventory().setChestplate(new ItemStack(Material.DIAMOND_CHESTPLATE));
-                player.getInventory().setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
-                player.getInventory().setBoots(new ItemStack(Material.DIAMOND_BOOTS));
-                player.getInventory().setHelmet(new ItemStack(Material.WITHER_SKELETON_SKULL));
+               this.startWallCountdown(warning);
             }
-        } else if (activeMode == GameModeType.TEAM_CHAOS) {
-            giveTeamChaosKit(player);
-        }
-    }
+         }
+      }
+   }
 
-    public void handleKill(Player killer) {
-        if (killer == null) {
-            return;
-        }
-        handleKill(new KillCredit(killer.getUniqueId(), killer.getName(), KillCreditType.DIRECT, 0L));
-    }
+   /** Counts down before the wall drops: chat at the start and the last 5 seconds, a title and a tick every second. */
+   private void startWallCountdown(final int seconds) {
+      BukkitTask task = new BukkitRunnable() {
+         int left = seconds;
 
-    public void handleKill(KillCredit credit) {
-        if (credit == null || !canCreditKill(credit.killerUuid())) {
-            return;
-        }
-        int roundKills = kills.merge(credit.killerUuid(), 1, Integer::sum);
-        boolean countKill = plugin.gamemodes().settings(activeMode).countKill();
-        if (countKill) {
-            plugin.leaderboard().recordPlayerKills(credit.killerUuid(), credit.killerName(), 1);
-            plugin.leaderboard().saveStats();
-            plugin.leaderboard().updateDisplay();
-        }
-        plugin.logGame("Kill credited: player=" + credit.killerName()
-                + ", type=" + credit.type()
-                + ", roundKills=" + roundKills
-                + ", leaderboardKillsIncrement=" + (countKill ? "1" : "0") + ".");
-        Player killer = credit.onlineKiller();
-        if (killer == null || !isActivePlayer(killer)) {
-            return;
-        }
-        if (activeMode == GameModeType.RANGE_RAMPAGE) {
-            int arrows = plugin.gamemodes().settings(activeMode).config().getInt("arrowsPerKill", 2);
-            if (arrows > 0) {
-                killer.getInventory().addItem(new ItemStack(Material.ARROW, arrows));
-                killer.sendActionBar(ChatColor.GREEN + "+" + arrows + " arrows");
+         public void run() {
+            if (!GameManager.this.isLavaRising()) {
+               this.cancel();
+            } else if (this.left <= 0) {
+               this.cancel();
+               GameManager.this.dropTeamChaosWall();
+            } else {
+               if (this.left == seconds || this.left <= 5) {
+                  GameManager.this.broadcast(
+                     ChatColor.RED + "" + ChatColor.BOLD + "The wall falls in " + this.left + " second" + (this.left == 1 ? "" : "s") + "!"
+                  );
+               }
+
+               for (Player player : Bukkit.getOnlinePlayers()) {
+                  player.sendTitle(ChatColor.RED + "" + ChatColor.BOLD + this.left, ChatColor.GOLD + "The wall is about to fall!", 0, 25, 5);
+               }
+
+               GameManager.this.playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, this.left <= 3 ? 1.6F : 1.0F);
+               this.left--;
             }
-        } else if (activeMode == GameModeType.JUGGERNAUT && isJuggernaut(killer)) {
-            // Wither sound + reminder action bar when the Juggernaut downs a hunter.
-            Bukkit.getScheduler().runTask(plugin, this::announceJuggernautKill);
-        }
-    }
+         }
+      }.runTaskTimer(this.plugin, 0L, 20L);
+      this.tasks.add(task);
+   }
 
-    public void recordKillClaim(Player attacker, Player victim) {
-        if (attacker == null || victim == null || attacker.getUniqueId().equals(victim.getUniqueId())) {
-            return;
-        }
-        if (!isPvpEnabled()
-                || !isActivePlayer(attacker)
-                || !isActivePlayer(victim)
-                || !canFight(attacker)
-                || !canFight(victim)
-                || isFriendlyFire(attacker, victim)) {
-            return;
-        }
+   private void dropTeamChaosWall() {
+      this.fillWall(
+         Material.AIR, true, () -> this.broadcast("" + ChatColor.GOLD + ChatColor.BOLD + "THE WALL HAS FALLEN! " + ChatColor.GRAY + "Open combat!")
+      );
+      this.plugin.logGame("Team Chaos wall removal started at lavaY=" + this.currentY + ".");
+   }
 
-        int claimSeconds = plugin.settings().round().killClaimTime();
-        if (claimSeconds <= 0) {
-            killClaims.remove(victim.getUniqueId());
-            return;
-        }
+   private void fillWall(final Material target, final boolean onlyObsidian, final Runnable onDone) {
+      final World world = this.arenaService.mainWorld();
+      if (world == null) {
+         if (onDone != null) {
+            onDone.run();
+         }
+      } else {
+         final int x = this.wallX;
+         final int maxZExclusive = this.wallMaxZExclusive;
+         final int baseY = this.wallBaseY;
+         final int topY = this.wallTopY;
+         BukkitTask task = (new BukkitRunnable() {
+            int z;
+            final GameManager this$0;
 
-        long now = System.currentTimeMillis();
-        cleanupExpiredKillClaims(now);
-        long expiresAt = now + TimeUnit.SECONDS.toMillis(claimSeconds);
-        killClaims.put(victim.getUniqueId(), new KillClaim(attacker.getUniqueId(), attacker.getName(), now, expiresAt));
-    }
+            {
+               Objects.requireNonNull(GameManager.this);
+               this.this$0 = GameManager.this;
+               this.z = this.this$0.wallMinZ;
+            }
 
-    public KillCredit resolveDeathCredit(Player deadPlayer, Player eventKiller) {
-        if (deadPlayer == null) {
-            return null;
-        }
-
-        UUID victimUuid = deadPlayer.getUniqueId();
-        KillClaim claim = killClaims.remove(victimUuid);
-        if (eventKiller != null
-                && !eventKiller.getUniqueId().equals(victimUuid)
-                && canCreditKill(eventKiller.getUniqueId())) {
-            return new KillCredit(eventKiller.getUniqueId(), eventKiller.getName(), KillCreditType.DIRECT, 0L);
-        }
-
-        if (claim == null || claim.attackerUuid().equals(victimUuid)) {
-            return null;
-        }
-
-        long now = System.currentTimeMillis();
-        if (claim.expiresAtMillis() < now || !canCreditKill(claim.attackerUuid())) {
-            return null;
-        }
-
-        return new KillCredit(claim.attackerUuid(), claim.attackerName(), KillCreditType.CLAIMED,
-                now - claim.hitAtMillis());
-    }
-
-    public String deathMessage(Player victim, KillCredit credit) {
-        if (victim == null || credit == null) {
-            return null;
-        }
-        GamemodeSettings modeSettings = plugin.gamemodes().settings(activeMode);
-        List<String> messages = modeSettings.deathMessages();
-        if (messages.isEmpty()) {
-            return null;
-        }
-        String template = messages.get(random.nextInt(messages.size()));
-        return ChatColor.translateAlternateColorCodes('&', template
-                .replace("{killer}", credit.killerName())
-                .replace("{victim}", victim.getName())
-                .replace("{gamemode}", modeSettings.displayName())
-                .replace("{mode}", modeSettings.displayName()));
-    }
-
-    private boolean canCreditKill(UUID killerUuid) {
-        return isCombatLive() && roundParticipants.contains(killerUuid);
-    }
-
-    private void cleanupExpiredKillClaims(long now) {
-        killClaims.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis() < now);
-    }
-
-    private void startLuckyLoop() {
-        if (activeMode != GameModeType.LUCKY_LAVA_RUSH) {
-            return;
-        }
-        var config = plugin.gamemodes().settings(activeMode).config();
-        LuckyLootTable loot = new LuckyLootTable(config);
-        if (loot.isEmpty()) {
-            return;
-        }
-        int intervalTicks = Math.max(20, config.getInt("luckyIntervalSeconds", 1) * 20);
-        int perDrop = Math.max(1, config.getInt("luckyItemsPerDrop", 1));
-        BukkitTask task = new BukkitRunnable() {
-            @Override
             public void run() {
-                if (!isLavaRising()) {
-                    cancel();
-                    return;
-                }
-                for (Player player : alivePlayers()) {
-                    for (int i = 0; i < perDrop; i++) {
-                        player.getInventory().addItem(loot.roll(random));
-                    }
-                }
-            }
-        }.runTaskTimer(plugin, intervalTicks, intervalTicks);
-        tasks.add(task);
-    }
+               int processed = 0;
 
-    private int countMaterial(Player player, Material material) {
-        int count = 0;
-        for (ItemStack item : player.getInventory().getContents()) {
-            if (item != null && item.getType() == material) {
-                count += item.getAmount();
-            }
-        }
-        return count;
-    }
+               while (processed < 8 && this.z < maxZExclusive) {
+                  for (int y = baseY; y <= topY; y++) {
+                     Block block = world.getBlockAt(x, y, this.z);
+                     if (!onlyObsidian || block.getType() == Material.OBSIDIAN) {
+                        block.setType(target, false);
+                     }
+                  }
 
-    private void broadcastMilestone(int y) {
-        if (y == plugin.settings().round().maxLavaY()) {
-            if (plugin.settings().round().milestoneMessages()) {
-                broadcast(ChatColor.DARK_RED + "Lava has reached the top at Y=" + ChatColor.WHITE + y
-                        + ChatColor.DARK_RED + ".");
-            }
-            playSound(Sound.BLOCK_BELL_USE, 1.0F, 0.5F);
-        }
-    }
+                  processed++;
+                  this.z++;
+               }
 
-    private void announcePhaseChange() {
-        LavaPhase phase = phaseForLayer(currentY);
-        if (phase == lastLavaPhase) {
-            return;
-        }
-        lastLavaPhase = phase;
-        double speed = lavaSpeedBypassSeconds == null ? plugin.settings().lavaSpeed(phase) : lavaSpeedBypassSeconds;
-        if (plugin.settings().round().milestoneMessages()) {
-            String message = phaseChatMessage(phase, speed);
-            if (message != null) {
-                broadcast(message);
+               if (this.z >= maxZExclusive) {
+                  this.cancel();
+                  if (onDone != null) {
+                     onDone.run();
+                  }
+               }
             }
-        }
-        playSound(phaseSound(phase), 1.0F, phasePitch(phase));
-        if (plugin.settings().round().phaseTitles()) {
-            String title = phaseTitle(phase);
-            if (title != null) {
-                for (Player player : Bukkit.getOnlinePlayers()) {
-                    player.sendTitle(title, "", 10, 50, 20);
-                }
+         }).runTaskTimer(this.plugin, 0L, 1L);
+         this.tasks.add(task);
+      }
+   }
+
+   private void applyGamemodeEffects(Player player) {
+      FileConfiguration config = this.plugin.gamemodes().settings(this.activeMode).config();
+      this.setScale(player, config.getDouble("scale", 1.0));
+      int ticks = 72000;
+      if (this.activeMode == GameModeType.LOW_GRAVITY || config.getBoolean("slowFalling", false)) {
+         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, ticks, 0, false, false, false));
+      }
+
+      int jumpBoost = config.getInt("jumpBoostLevel", 0);
+      if (this.activeMode == GameModeType.LOW_GRAVITY && this.bedrockLowGravityFallbackEnabled() && this.bedrockPlayerDetector.isBedrockPlayer(player)) {
+         jumpBoost = Math.max(jumpBoost, config.getInt("bedrockFallback.jumpBoostLevel", 3));
+         player.addPotionEffect(
+            new PotionEffect(PotionEffectType.SLOW_FALLING, ticks, Math.max(0, config.getInt("bedrockFallback.slowFallingLevel", 1) - 1), false, false, false)
+         );
+      }
+
+      if (jumpBoost > 0) {
+         player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ticks, jumpBoost - 1, false, false, false));
+      }
+
+      double maxHealth = 20.0;
+      if (this.activeMode == GameModeType.JUGGERNAUT && player.getUniqueId().equals(this.juggernaut)) {
+         maxHealth = 20.0 * config.getDouble("juggernautHealthMultiplier", 2.0);
+         int resistance = config.getInt("juggernautResistanceLevel", 2);
+         if (resistance > 0) {
+            player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, ticks, resistance - 1, false, false, false));
+         }
+      }
+
+      this.setMaxHealth(player, maxHealth);
+      if (maxHealth > 20.0) {
+         player.setHealth(maxHealth);
+      }
+
+      this.resetConfiguredAttributes(player);
+      this.applyConfiguredAttributes(player);
+   }
+
+   private boolean bedrockLowGravityFallbackEnabled() {
+      return this.plugin.gamemodes().settings(GameModeType.LOW_GRAVITY).config().getBoolean("bedrockFallback.enabled", true);
+   }
+
+   private void startBedrockLowGravityLoop() {
+      if (this.activeMode == GameModeType.LOW_GRAVITY && this.bedrockLowGravityFallbackEnabled()) {
+         FileConfiguration config = this.plugin.gamemodes().settings(GameModeType.LOW_GRAVITY).config();
+         final double maxFallSpeed = -Math.abs(config.getDouble("bedrockFallback.maxFallSpeed", 0.12));
+         BukkitTask task = (new BukkitRunnable() {
+               final GameManager this$0;
+
+               {
+                  Objects.requireNonNull(GameManager.this);
+                  this.this$0 = GameManager.this;
+               }
+
+               public void run() {
+                  if (this.this$0.activeMode == GameModeType.LOW_GRAVITY && this.this$0.isRoundActive()) {
+                     for (Player player : this.this$0.alivePlayers()) {
+                        Vector velocity;
+                        if (this.this$0.bedrockPlayerDetector.isBedrockPlayer(player)
+                           && !player.isOnGround()
+                           && !player.isFlying()
+                           && !player.isGliding()
+                           && (velocity = player.getVelocity()).getY() < maxFallSpeed) {
+                           player.setVelocity(velocity.setY(maxFallSpeed));
+                        }
+                     }
+                  } else {
+                     this.cancel();
+                  }
+               }
+            })
+            .runTaskTimer(this.plugin, 0L, Math.max(1L, config.getLong("bedrockFallback.velocityIntervalTicks", 2L)));
+         this.tasks.add(task);
+      }
+   }
+
+   private void clearGamemodeEffects(Player player) {
+      this.plugin.logGame("clearGamemodeEffects() for: " + player.getName());
+      this.plugin.logGame("  - Resetting scale to 1.0");
+      this.setScale(player, 1.0);
+      this.plugin.logGame("  - Resetting max health to 20.0");
+      this.setMaxHealth(player, 20.0);
+      this.plugin.logGame("  - Removing potion effects");
+      player.removePotionEffect(PotionEffectType.SLOW_FALLING);
+      player.removePotionEffect(PotionEffectType.JUMP_BOOST);
+      player.removePotionEffect(PotionEffectType.FIRE_RESISTANCE);
+      player.removePotionEffect(PotionEffectType.RESISTANCE);
+      player.removePotionEffect(PotionEffectType.ABSORPTION);
+      player.removePotionEffect(PotionEffectType.REGENERATION);
+      player.removePotionEffect(PotionEffectType.GLOWING);
+      this.plugin.logGame("  - Removing from teams");
+      this.removeFromTeams(player);
+      this.plugin.logGame("  - Resetting configured attributes");
+      this.resetConfiguredAttributes(player);
+      this.plugin.logGame("clearGamemodeEffects() complete");
+   }
+
+   private void applyCelebrationEffects(Player player) {
+      int ticks = (this.plugin.settings().celebration().seconds() + 10) * 20;
+      player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ticks, 0, false, false, false));
+      player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, ticks, 0, false, false, false));
+      player.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, ticks, 3, false, false, false));
+      player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, ticks, 1, false, false, false));
+   }
+
+   private void setScale(Player player, double scale) {
+      AttributeInstance attribute = player.getAttribute(Attribute.SCALE);
+      if (attribute != null) {
+         attribute.setBaseValue(Math.max(0.0625, Math.min(16.0, scale)));
+      }
+   }
+
+   private void setMaxHealth(Player player, double maxHealth) {
+      AttributeInstance attribute = player.getAttribute(Attribute.MAX_HEALTH);
+      if (attribute != null) {
+         attribute.setBaseValue(maxHealth);
+         if (player.getHealth() > maxHealth) {
+            player.setHealth(maxHealth);
+         }
+      }
+   }
+
+   private void applyConfiguredAttributes(Player player) {
+      ConfigurationSection section = this.plugin.gamemodes().settings(this.activeMode).config().getConfigurationSection("attributes");
+      if (section != null) {
+         for (String key : section.getKeys(false)) {
+            Attribute attribute = this.resolveAttribute(key);
+            if (attribute == null) {
+               this.plugin.getLogger().warning("[LavaRising] Unknown attribute '" + key + "' in " + this.activeMode.id() + ".yml");
+            } else {
+               AttributeInstance instance = player.getAttribute(attribute);
+               if (instance != null) {
+                  instance.setBaseValue(section.getDouble(key));
+                  this.managedAttributes.add(attribute);
+               }
             }
-        }
-        plugin.logGame("Lava phase reached: " + phase.configKey() + " at Y=" + currentY
-                + ", speed=" + formatSeconds(speed) + "s.");
-    }
+         }
+      }
+   }
 
-    private String phaseTitle(LavaPhase phase) {
-        return switch (phase) {
-            case Y0_TO_Y60 -> ChatColor.WHITE + "" + ChatColor.BOLD + "Y=0";
-            case Y60_TO_Y100 -> ChatColor.GREEN + "" + ChatColor.BOLD + "Y=60";
-            case Y100_TO_DEATHMATCH -> ChatColor.RED + "" + ChatColor.BOLD + "Y=100";
-            case DEATHMATCH_TO_TOP -> ChatColor.RED + "" + ChatColor.BOLD + "BORDER CLOSING";
-            case START_TO_Y0 -> null;
-        };
-    }
+   private void resetConfiguredAttributes(Player player) {
+      for (Attribute attribute : this.managedAttributes) {
+         AttributeInstance instance = player.getAttribute(attribute);
+         if (instance != null) {
+            instance.setBaseValue(instance.getDefaultValue());
+         }
+      }
+   }
 
-    private String phaseChatMessage(LavaPhase phase, double speed) {
-        String rate = ChatColor.DARK_GRAY + " (1 block / " + formatSeconds(speed) + "s)";
-        String template = plugin.settings().round().milestoneMessageTemplates().get(phase);
-        if (template == null || template.isBlank()) {
+   private Attribute resolveAttribute(String key) {
+      try {
+         String name = key.trim().toLowerCase(Locale.ROOT);
+         if (name.startsWith("minecraft:")) {
+            name = name.substring("minecraft:".length());
+         }
+
+         return (Attribute)Registry.ATTRIBUTE.get(NamespacedKey.minecraft(name));
+      } catch (RuntimeException var3) {
+         return null;
+      }
+   }
+
+   private void announceGamemode(GameModeType mode) {
+      GamemodeSettings modeSettings = this.plugin.gamemodes().settings(mode);
+      this.broadcast(ChatColor.GRAY + "Gamemode: " + modeSettings.coloredName());
+      List<String> description = modeSettings.description();
+      String subtitle = description.isEmpty() ? "" : ChatColor.GRAY + description.get(0);
+
+      for (Player player : Bukkit.getOnlinePlayers()) {
+         player.sendTitle(modeSettings.coloredName(), subtitle, 10, 60, 20);
+      }
+
+      this.plugin.logGame("Gamemode announced: " + mode.id() + ".");
+   }
+
+   private void announceNoBlockRoundIfNeeded() {
+      if (!this.buildingBlocksGivenThisRound()) {
+         this.broadcast("" + ChatColor.RED + ChatColor.BOLD + "NO BLOCKS ARE GIVEN THIS ROUND, GATHER YOUR OWN!");
+      }
+   }
+
+   private boolean buildingBlocksGivenThisRound() {
+      LavaConfig.Round round = this.plugin.settings().round();
+      return this.plugin.gamemodes().settings(this.activeMode).givesBuildingBlocks()
+         && round.giveBlocks()
+         && round.blockGiveRate() > 0
+         && round.maxGivenBlocks() > 0;
+   }
+
+   private void scheduleCountdown() {
+      int seconds;
+      for (int left = seconds = this.plugin.settings().start().countdownSeconds(); left >= 1; left--) {
+         int secondsLeft = left;
+         BukkitTask task = Bukkit.getScheduler()
+            .runTaskLater(
+               this.plugin,
+               () -> {
+                  if (this.state == GameState.COUNTDOWN) {
+                     String message = ChatColor.YELLOW
+                        + "Game starting in "
+                        + ChatColor.WHITE
+                        + secondsLeft
+                        + ChatColor.YELLOW
+                        + " second"
+                        + (secondsLeft == 1 ? "" : "s")
+                        + ".";
+                     this.broadcast(message);
+
+                     for (Player player : this.alivePlayers()) {
+                        player.sendActionBar(message);
+                     }
+
+                     this.playSound(Sound.BLOCK_NOTE_BLOCK_PLING, 1.0F, secondsLeft <= 3 ? 1.6F : 1.0F);
+                  }
+               },
+               (seconds - left) * 20L
+            );
+         this.tasks.add(task);
+      }
+
+      BukkitTask begin = Bukkit.getScheduler().runTaskLater(this.plugin, this::beginRound, seconds * 20L);
+      this.tasks.add(begin);
+   }
+
+   private void beginRound() {
+      if (this.state == GameState.COUNTDOWN) {
+         this.state = GameState.RUNNING;
+         this.plugin.getServer().getPluginManager().callEvent(new LavaRoundStartedEvent(this.currentRoundId, this.roundParticipants));
+         World world = this.arenaService.mainWorld();
+         this.setRoundPvp(world, false, "round live until lava Y=" + this.plugin.settings().round().pvpEnableY());
+
+         for (Player player : this.alivePlayers()) {
+            if (this.shouldManageGameMode(player)) {
+               player.setGameMode(GameMode.SURVIVAL);
+            }
+         }
+
+         this.broadcast("" + ChatColor.RED + ChatColor.BOLD + "LAVA RISING HAS STARTED!");
+         this.startActionBarLoop();
+         this.scheduleIntegrityLoop();
+         this.startLuckyLoop();
+         this.scheduleNextLavaRise();
+         this.scheduleSpeedVote(this.plugin.getConfig().getInt("speedVote.afterSeconds", 180));
+         this.plugin
+            .logGame(
+               "Round live: pvp=false until lavaY="
+                  + this.plugin.settings().round().pvpEnableY()
+                  + ", lavaStartY="
+                  + this.roundStartLavaY()
+                  + ", deathmatchStartY="
+                  + this.plugin.settings().round().deathmatchStartY()
+                  + ", maxY="
+                  + this.plugin.settings().round().maxLavaY()
+                  + "."
+            );
+      }
+   }
+
+   private void scheduleNextLavaRise() {
+      if (this.isLavaRising() && this.currentY < this.plugin.settings().round().maxLavaY()) {
+         LavaPhase phase = this.phaseForNextLayer();
+         double seconds = this.lavaSpeedBypassSeconds == null ? this.plugin.settings().lavaSpeed(phase) * this.lavaSpeedMultiplier : this.lavaSpeedBypassSeconds;
+         long delay = Math.max(1L, Math.round(seconds * 20.0));
+         BukkitTask task = Bukkit.getScheduler().runTaskLater(this.plugin, () -> {
+            if (this.isLavaRising() && this.currentY < this.plugin.settings().round().maxLavaY()) {
+               this.currentY++;
+               if (this.state == GameState.RUNNING && this.currentY >= this.plugin.settings().round().deathmatchStartY()) {
+                  this.startDeathmatch();
+               }
+
+               this.maybeRemoveTeamChaosWall();
+               this.handleSurfaceDifficulty();
+               this.announcePhaseChange();
+               this.fillLavaLayerBatched(this.currentY, seconds, () -> {
+                  this.broadcastMilestone(this.currentY);
+                  this.giveRoundBlocks();
+                  this.checkWinCondition();
+                  this.scheduleNextLavaRise();
+               });
+            }
+         }, delay);
+         this.tasks.add(task);
+      }
+   }
+
+   private void fillLavaLayerBatched(final int y, double secondsPerLayer, final Runnable whenDone) {
+      if (this.arenaBounds != null && this.arenaCenter != null) {
+         final Queue<ChunkKey> chunks = this.arenaChunks();
+         final int chunksThisTick = this.lavaChunkBudgetFor(secondsPerLayer);
+         if (chunksThisTick >= chunks.size()) {
+            int changed = 0;
+
+            while (!chunks.isEmpty()) {
+               ChunkKey key = chunks.remove();
+               World world = Bukkit.getWorld(key.worldName());
+               if (world != null) {
+                  changed += this.fillLavaLayerInChunk(world.getChunkAt(key.x(), key.z()), y);
+               }
+            }
+
+            this.plugin
+               .logGame(
+                  "Lava layer filled: y="
+                     + y
+                     + ", changedBlocks="
+                     + changed
+                     + ", phase="
+                     + this.phaseForNextLayer().configKey()
+                     + ", chunksPerTick=instant, alive="
+                     + this.alivePlayers().size()
+                     + "."
+               );
+            whenDone.run();
+         } else {
+            BukkitRunnable runnable = new BukkitRunnable() {
+               private int changed;
+               final GameManager this$0;
+
+               {
+                  Objects.requireNonNull(GameManager.this);
+                  this.this$0 = GameManager.this;
+               }
+
+               public void run() {
+                  if (!this.this$0.isLavaRising()) {
+                     this.cancel();
+                  } else {
+                     for (int i = 0; i < chunksThisTick && !chunks.isEmpty(); i++) {
+                        ChunkKey key = chunks.remove();
+                        World world = Bukkit.getWorld(key.worldName());
+                        if (world != null) {
+                           this.changed = this.changed + this.this$0.fillLavaLayerInChunk(world.getChunkAt(key.x(), key.z()), y);
+                        }
+                     }
+
+                     if (chunks.isEmpty()) {
+                        this.cancel();
+                        this.this$0
+                           .plugin
+                           .logGame(
+                              "Lava layer filled: y="
+                                 + y
+                                 + ", changedBlocks="
+                                 + this.changed
+                                 + ", phase="
+                                 + this.this$0.phaseForNextLayer().configKey()
+                                 + ", chunksPerTick="
+                                 + chunksThisTick
+                                 + ", alive="
+                                 + this.this$0.alivePlayers().size()
+                                 + "."
+                           );
+                        whenDone.run();
+                     }
+                  }
+               }
+            };
+            BukkitTask task = runnable.runTaskTimer(this.plugin, 0L, 1L);
+            this.tasks.add(task);
+         }
+      } else {
+         whenDone.run();
+      }
+   }
+
+   private int lavaChunkBudgetFor(double secondsPerLayer) {
+      LavaConfig.Performance performance = this.plugin.settings().performance();
+      return this.lavaSpeedBypassSeconds == null && !(secondsPerLayer <= performance.fastLavaSpeedThreshold())
+         ? performance.lavaChunksPerTick()
+         : Math.max(performance.lavaChunksPerTick(), performance.fastLavaChunksPerTick());
+   }
+
+   private int fillLavaLayerInChunk(Chunk chunk, int y) {
+      if (this.arenaBounds == null) {
+         return 0;
+      } else {
+         int minX = Math.max(this.arenaBounds.minX(), chunk.getX() << 4);
+         int maxX = Math.min(this.arenaBounds.maxXExclusive() - 1, (chunk.getX() << 4) + 15);
+         int minZ = Math.max(this.arenaBounds.minZ(), chunk.getZ() << 4);
+         int maxZ = Math.min(this.arenaBounds.maxZExclusive() - 1, (chunk.getZ() << 4) + 15);
+         int changed = 0;
+         World world = chunk.getWorld();
+
+         for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+               Block block = world.getBlockAt(x, y, z);
+               if (this.isLavaFillTarget(block.getType())) {
+                  this.setCoveredBlockToLava(block);
+                  changed++;
+               }
+            }
+         }
+
+         return changed;
+      }
+   }
+
+   private void scheduleIntegrityLoop() {
+      BukkitTask task = (new BukkitRunnable() {
+         final GameManager this$0;
+
+         {
+            Objects.requireNonNull(GameManager.this);
+            this.this$0 = GameManager.this;
+         }
+
+         public void run() {
+            if (this.this$0.isLavaRising() && this.this$0.arenaBounds != null && this.this$0.currentY >= this.this$0.roundStartLavaY()) {
+               if (this.this$0.integrityQueue.isEmpty()) {
+                  this.this$0.integrityQueue.addAll(this.this$0.arenaChunks());
+               }
+
+               int repairs = 0;
+               int limit = this.this$0.plugin.settings().performance().integrityChunksPerTick();
+
+               for (int i = 0; i < limit && !this.this$0.integrityQueue.isEmpty(); i++) {
+                  ChunkKey key = this.this$0.integrityQueue.remove();
+                  World world = Bukkit.getWorld(key.worldName());
+                  if (world != null && world.isChunkLoaded(key.x(), key.z())) {
+                     int startY = this.this$0.integrityRepairCursor.getOrDefault(key, this.this$0.roundStartLavaY());
+                     int endY = Math.min(this.this$0.currentY, startY + this.this$0.plugin.settings().performance().integrityVerticalBatch() - 1);
+                     repairs += this.this$0.repairChunkVerticalRange(world.getChunkAt(key.x(), key.z()), startY, endY);
+                     if (endY >= this.this$0.currentY) {
+                        this.this$0.integrityRepairCursor.put(key, this.this$0.roundStartLavaY());
+                     } else {
+                        this.this$0.integrityRepairCursor.put(key, endY + 1);
+                        this.this$0.integrityQueue.add(key);
+                     }
+                  }
+               }
+
+               if (repairs > 0) {
+                  this.this$0.plugin.logGame("Lava integrity background repair: repairedBlocks=" + repairs + ".");
+               }
+            }
+         }
+      }).runTaskTimer(this.plugin, 40L, 40L);
+      this.tasks.add(task);
+   }
+
+   private int repairChunkVerticalRange(Chunk chunk, int minY, int maxY) {
+      if (this.arenaBounds == null) {
+         return 0;
+      } else {
+         World world = chunk.getWorld();
+         int minX = Math.max(this.arenaBounds.minX(), chunk.getX() << 4);
+         int maxX = Math.min(this.arenaBounds.maxXExclusive() - 1, (chunk.getX() << 4) + 15);
+         int minZ = Math.max(this.arenaBounds.minZ(), chunk.getZ() << 4);
+         int maxZ = Math.min(this.arenaBounds.maxZExclusive() - 1, (chunk.getZ() << 4) + 15);
+         int yStart = Math.max(minY, world.getMinHeight());
+         int yEnd = Math.min(maxY, world.getMaxHeight() - 1);
+         int changed = 0;
+
+         for (int y = yStart; y <= yEnd; y++) {
+            for (int x = minX; x <= maxX; x++) {
+               for (int z = minZ; z <= maxZ; z++) {
+                  Block block = world.getBlockAt(x, y, z);
+                  if (this.isLavaFillTarget(block.getType())) {
+                     this.setCoveredBlockToLava(block);
+                     changed++;
+                  }
+               }
+            }
+         }
+
+         return changed;
+      }
+   }
+
+   private void startDeathmatch() {
+      if (this.state == GameState.RUNNING) {
+         this.state = GameState.DEATHMATCH;
+         World world = this.arenaService.mainWorld();
+         if (world != null && this.arenaCenter != null) {
+            this.setRoundPvp(world, true, "deathmatch");
+            WorldBorder border = world.getWorldBorder();
+            border.setDamageAmount(this.plugin.settings().deathmatch().borderDamage() ? 0.2 : 0.0);
+            border.setCenter(this.arenaCenter.x() + 0.5, this.arenaCenter.z() + 0.5);
+            border.setSize(this.plugin.settings().deathmatch().borderDiameter(), TimeUnit.SECONDS, this.plugin.settings().deathmatch().borderShrinkSeconds());
+         }
+
+         this.plugin.logGame("Deathmatch started at lavaY=" + this.currentY + "; lava continues rising.");
+      }
+   }
+
+   private void startActionBarLoop() {
+      BukkitTask task = (new BukkitRunnable() {
+            final GameManager this$0;
+
+            {
+               Objects.requireNonNull(GameManager.this);
+               this.this$0 = GameManager.this;
+            }
+
+            public void run() {
+               if (!this.this$0.isLavaRising()) {
+                  this.cancel();
+               } else {
+                  this.this$0.ensureRoundPvpState();
+                  String pvp = this.this$0.isPvpEnabled() ? ChatColor.GREEN + "ON" : ChatColor.RED + "OFF";
+                  String message = ChatColor.RED
+                     + "Lava Y "
+                     + ChatColor.WHITE
+                     + this.this$0.currentY
+                     + ChatColor.DARK_GRAY
+                     + " | "
+                     + ChatColor.GRAY
+                     + "PVP "
+                     + pvp;
+
+                  for (Player player : Bukkit.getOnlinePlayers()) {
+                     player.sendActionBar(message);
+                  }
+               }
+            }
+         })
+         .runTaskTimer(this.plugin, 0L, 20L);
+      this.tasks.add(task);
+   }
+
+   private void giveRoundBlocks() {
+      if (this.buildingBlocksGivenThisRound()) {
+         LavaConfig.Round round = this.plugin.settings().round();
+         int juggernautMultiplier = this.activeMode == GameModeType.JUGGERNAUT
+            ? Math.max(1, this.plugin.gamemodes().settings(this.activeMode).config().getInt("juggernautBlockMultiplier", 2))
+            : 1;
+
+         for (Player player : this.alivePlayers()) {
+            int multiplier = player.getUniqueId().equals(this.juggernaut) ? juggernautMultiplier : 1;
+            int currentAmount = this.countMaterial(player, this.buildingBlock);
+            int missing = round.maxGivenBlocks() * multiplier - currentAmount;
+            if (missing > 0) {
+               int amount = Math.min(round.blockGiveRate() * multiplier, missing);
+               player.getInventory().addItem(new ItemStack[]{new ItemStack(this.buildingBlock, amount)});
+            }
+         }
+      }
+   }
+
+   private void applyStartKit(Player player) {
+      FileConfiguration config = this.plugin.gamemodes().settings(this.activeMode).config();
+      if (this.activeMode == GameModeType.RANGE_RAMPAGE) {
+         if (config.getBoolean("startBow", true)) {
+            ItemStack bow = new ItemStack(Material.BOW);
+            int punch = config.getInt("bowPunchLevel", 1);
+            if (punch > 0) {
+               bow.addUnsafeEnchantment(Enchantment.PUNCH, punch);
+            }
+
+            player.getInventory().addItem(new ItemStack[]{bow});
+         }
+
+         int arrows;
+         if ((arrows = config.getInt("startArrows", 8)) > 0) {
+            player.getInventory().addItem(new ItemStack[]{new ItemStack(Material.ARROW, arrows)});
+         }
+      } else if (this.activeMode == GameModeType.JUGGERNAUT && player.getUniqueId().equals(this.juggernaut)) {
+         if (this.juggernautKits != null && !this.juggernautKits.isEmpty()) {
+            this.juggernautKits.giveRandom(player, this.random);
+         } else {
+            int iron = config.getInt("juggernautIron", 8);
+            if (iron > 0) {
+               player.getInventory().addItem(new ItemStack[]{new ItemStack(Material.IRON_INGOT, iron)});
+            }
+
+            player.getInventory().setChestplate(new ItemStack(Material.DIAMOND_CHESTPLATE));
+            player.getInventory().setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
+            player.getInventory().setBoots(new ItemStack(Material.DIAMOND_BOOTS));
+            player.getInventory().setHelmet(new ItemStack(Material.WITHER_SKELETON_SKULL));
+         }
+      } else if (this.activeMode == GameModeType.TEAM_CHAOS) {
+         this.giveTeamChaosKit(player);
+      }
+
+      this.applyLavaPlusKit(player);
+   }
+
+   private void applyLavaPlusKit(Player player) {
+      if (player.getPersistentDataContainer().has(COSMIQ_LAVA_PLUS_KEY, PersistentDataType.BYTE)) {
+         this.removeLavaPlusKitItems(player);
+         player.getInventory().setChestplate(this.markLavaPlusKitItem(new ItemStack(Material.IRON_CHESTPLATE)));
+         player.getInventory().addItem(new ItemStack[]{this.markLavaPlusKitItem(new ItemStack(Material.IRON_PICKAXE))});
+         player.getInventory().addItem(new ItemStack[]{this.markLavaPlusKitItem(this.createLavaPlusFireResistancePotion())});
+      }
+   }
+
+   private ItemStack createLavaPlusFireResistancePotion() {
+      ItemStack potion = new ItemStack(Material.POTION);
+      PotionMeta meta = (PotionMeta)potion.getItemMeta();
+      meta.setBasePotionType(PotionType.AWKWARD);
+      meta.addCustomEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 600, 0, false, true, true), true);
+      meta.setDisplayName(ChatColor.RED + "Fire Resistance Potion " + ChatColor.GRAY + "(30s)");
+      potion.setItemMeta(meta);
+      return potion;
+   }
+
+   private ItemStack markLavaPlusKitItem(ItemStack item) {
+      ItemMeta meta = item.getItemMeta();
+      if (meta != null) {
+         meta.getPersistentDataContainer().set(COSMIQ_LAVA_PLUS_KIT_KEY, PersistentDataType.BYTE, (byte)1);
+         item.setItemMeta(meta);
+      }
+
+      return item;
+   }
+
+   private void removeLavaPlusKitItems(Player player) {
+      ItemStack[] contents = player.getInventory().getContents();
+
+      for (int index = 0; index < contents.length; index++) {
+         ItemStack item = contents[index];
+         ItemMeta meta;
+         if (item != null
+            && !item.getType().isAir()
+            && (meta = item.getItemMeta()) != null
+            && meta.getPersistentDataContainer().has(COSMIQ_LAVA_PLUS_KIT_KEY, PersistentDataType.BYTE)) {
+            contents[index] = null;
+         }
+      }
+
+      player.getInventory().setContents(contents);
+   }
+
+   int clearCosmiqDeliveryItems(Player player) {
+      int cleared = 0;
+      ItemStack[] contents = player.getInventory().getContents();
+
+      for (int index = 0; index < contents.length; index++) {
+         ItemStack item = contents[index];
+         if (item != null && !item.getType().isAir() && this.isCosmiqDeliveryItem(item)) {
+            contents[index] = null;
+            cleared++;
+         }
+      }
+
+      player.getInventory().setContents(contents);
+      return cleared;
+   }
+
+   public void handleKill(Player killer) {
+      if (killer != null) {
+         this.handleKill(new GameManager.KillCredit(killer.getUniqueId(), killer.getName(), GameManager.KillCreditType.DIRECT, 0L));
+      }
+   }
+
+   public void handleKill(GameManager.KillCredit credit) {
+      if (credit != null && this.canCreditKill(credit.killerUuid())) {
+         int roundKills = this.kills.merge(credit.killerUuid(), 1, Integer::sum);
+         boolean countKill = this.plugin.gamemodes().settings(this.activeMode).countKill();
+         if (countKill) {
+            this.plugin.leaderboard().recordPlayerKills(credit.killerUuid(), credit.killerName(), 1);
+            this.plugin.leaderboard().saveStats();
+            this.plugin.leaderboard().updateDisplay();
+         }
+
+         this.plugin
+            .logGame(
+               "Kill credited: player="
+                  + credit.killerName()
+                  + ", type="
+                  + credit.type()
+                  + ", roundKills="
+                  + roundKills
+                  + ", leaderboardKillsIncrement="
+                  + (countKill ? "1" : "0")
+                  + "."
+            );
+         Player killer = credit.onlineKiller();
+         if (killer != null && this.isActivePlayer(killer)) {
+            if (this.activeMode == GameModeType.RANGE_RAMPAGE) {
+               int arrows = this.plugin.gamemodes().settings(this.activeMode).config().getInt("arrowsPerKill", 2);
+               if (arrows > 0) {
+                  killer.getInventory().addItem(new ItemStack[]{new ItemStack(Material.ARROW, arrows)});
+                  killer.sendActionBar(ChatColor.GREEN + "+" + arrows + " arrows");
+               }
+            } else if (this.activeMode == GameModeType.JUGGERNAUT && this.isJuggernaut(killer)) {
+               Bukkit.getScheduler().runTask(this.plugin, this::announceJuggernautKill);
+            }
+         }
+      }
+   }
+
+   public void recordKillClaim(Player attacker, Player victim) {
+      if (attacker != null && victim != null && !attacker.getUniqueId().equals(victim.getUniqueId())) {
+         if (this.isPvpEnabled()
+            && this.isActivePlayer(attacker)
+            && this.isActivePlayer(victim)
+            && this.canFight(attacker)
+            && this.canFight(victim)
+            && !this.isFriendlyFire(attacker, victim)) {
+            int claimSeconds = this.plugin.settings().round().killClaimTime();
+            if (claimSeconds <= 0) {
+               this.killClaims.remove(victim.getUniqueId());
+            } else {
+               long now = System.currentTimeMillis();
+               this.cleanupExpiredKillClaims(now);
+               long expiresAt = now + TimeUnit.SECONDS.toMillis(claimSeconds);
+               this.killClaims.put(victim.getUniqueId(), new GameManager.KillClaim(attacker.getUniqueId(), attacker.getName(), now, expiresAt));
+            }
+         }
+      }
+   }
+
+   public GameManager.KillCredit resolveDeathCredit(Player deadPlayer, Player eventKiller) {
+      if (deadPlayer == null) {
+         return null;
+      } else {
+         UUID victimUuid = deadPlayer.getUniqueId();
+         GameManager.KillClaim claim = this.killClaims.remove(victimUuid);
+         if (eventKiller != null && !eventKiller.getUniqueId().equals(victimUuid) && this.canCreditKill(eventKiller.getUniqueId())) {
+            return new GameManager.KillCredit(eventKiller.getUniqueId(), eventKiller.getName(), GameManager.KillCreditType.DIRECT, 0L);
+         } else if (claim != null && !claim.attackerUuid().equals(victimUuid)) {
+            long now = System.currentTimeMillis();
+            return claim.expiresAtMillis() >= now && this.canCreditKill(claim.attackerUuid())
+               ? new GameManager.KillCredit(claim.attackerUuid(), claim.attackerName(), GameManager.KillCreditType.CLAIMED, now - claim.hitAtMillis())
+               : null;
+         } else {
             return null;
-        }
-        String y = switch (phase) {
+         }
+      }
+   }
+
+   public String deathMessage(Player victim, GameManager.KillCredit credit) {
+      if (victim != null && credit != null) {
+         GamemodeSettings modeSettings = this.plugin.gamemodes().settings(this.activeMode);
+         List<String> messages = modeSettings.deathMessages();
+         if (messages.isEmpty()) {
+            return null;
+         } else {
+            String template = messages.get(this.random.nextInt(messages.size()));
+            return ChatColor.translateAlternateColorCodes(
+               '&',
+               template.replace("{killer}", credit.killerName())
+                  .replace("{victim}", victim.getName())
+                  .replace("{gamemode}", modeSettings.displayName())
+                  .replace("{mode}", modeSettings.displayName())
+            );
+         }
+      } else {
+         return null;
+      }
+   }
+
+   private boolean canCreditKill(UUID killerUuid) {
+      return this.isCombatLive() && this.roundParticipants.contains(killerUuid);
+   }
+
+   private void cleanupExpiredKillClaims(long now) {
+      this.killClaims.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis() < now);
+   }
+
+   private void startLuckyLoop() {
+      if (this.activeMode == GameModeType.LUCKY_LAVA_RUSH) {
+         FileConfiguration config = this.plugin.gamemodes().settings(this.activeMode).config();
+         final LuckyLootTable loot = new LuckyLootTable(config);
+         if (!loot.isEmpty()) {
+            int intervalTicks = Math.max(20, config.getInt("luckyIntervalSeconds", 1) * 20);
+            final int perDrop = Math.max(1, config.getInt("luckyItemsPerDrop", 1));
+            BukkitTask task = (new BukkitRunnable() {
+               final GameManager this$0;
+
+               {
+                  Objects.requireNonNull(GameManager.this);
+                  this.this$0 = GameManager.this;
+               }
+
+               public void run() {
+                  if (!this.this$0.isLavaRising()) {
+                     this.cancel();
+                  } else {
+                     for (Player player : this.this$0.alivePlayers()) {
+                        for (int i = 0; i < perDrop; i++) {
+                           for (ItemStack stack : loot.rollFor(this.this$0.random, player.getUniqueId(), this.this$0.currentY, GameManager.holdingsOf(player))) {
+                              player.getInventory().addItem(new ItemStack[]{stack});
+                           }
+
+                           if (loot.pityLevel(player.getUniqueId()) == 1) {
+                              player.sendMessage(ChatColor.LIGHT_PURPLE + "Your luck is rising! " + ChatColor.GRAY + "Better loot gets more likely with every drop until you get an " + ChatColor.LIGHT_PURPLE + ChatColor.BOLD + "ULTRA" + ChatColor.GRAY + ".");
+                           }
+                        }
+                     }
+                  }
+               }
+            }).runTaskTimer(this.plugin, intervalTicks, intervalTicks);
+            this.tasks.add(task);
+         }
+      }
+   }
+
+   /** A snapshot of what a player holds (inventory, armor and off-hand) for Lucky Lava Rush's hidden caps and armor matching. */
+   static LuckyLootTable.Holdings holdingsOf(Player player) {
+      Map<Material, Integer> counts = new HashMap<>();
+      int swap = 0;
+      int armor = 0;
+
+      for (ItemStack item : player.getInventory().getContents()) {
+         if (item != null && !item.getType().isAir()) {
+            if (LuckyLootTable.isSwapSnowball(item)) {
+               swap += item.getAmount();
+            } else {
+               counts.merge(item.getType(), item.getAmount(), Integer::sum);
+            }
+
+            armor = Math.max(armor, LuckyLootTable.armorLevel(item.getType()));
+         }
+      }
+
+      ItemStack cursor = player.getItemOnCursor();
+      if (cursor != null && !cursor.getType().isAir()) {
+         if (LuckyLootTable.isSwapSnowball(cursor)) {
+            swap += cursor.getAmount();
+         } else {
+            counts.merge(cursor.getType(), cursor.getAmount(), Integer::sum);
+         }
+      }
+
+      final int swapCount = swap;
+      final int armorLevel = armor;
+      return new LuckyLootTable.Holdings() {
+         public int count(Material material) {
+            return counts.getOrDefault(material, 0);
+         }
+
+         public int swapSnowballs() {
+            return swapCount;
+         }
+
+         public int armorLevel() {
+            return armorLevel;
+         }
+      };
+   }
+
+   private int countMaterial(Player player, Material material) {
+      int count = 0;
+
+      for (ItemStack item : player.getInventory().getContents()) {
+         if (item != null && item.getType() == material) {
+            count += item.getAmount();
+         }
+      }
+
+      return count;
+   }
+
+   private void broadcastMilestone(int y) {
+      if (y == this.plugin.settings().round().maxLavaY()) {
+         if (this.plugin.settings().round().milestoneMessages()) {
+            this.broadcast(ChatColor.DARK_RED + "Lava has reached the top at Y=" + ChatColor.WHITE + y + ChatColor.DARK_RED + ".");
+         }
+
+         this.playSound(Sound.BLOCK_BELL_USE, 1.0F, 0.5F);
+      }
+   }
+
+   private void announcePhaseChange() {
+      LavaPhase phase = this.phaseForLayer(this.currentY);
+      if (phase != this.lastLavaPhase) {
+         this.lastLavaPhase = phase;
+         double speed = this.lavaSpeedBypassSeconds == null ? this.plugin.settings().lavaSpeed(phase) : this.lavaSpeedBypassSeconds;
+         String message;
+         if (this.plugin.settings().round().milestoneMessages() && (message = this.phaseChatMessage(phase, speed)) != null) {
+            this.broadcast(message);
+         }
+
+         this.playSound(this.phaseSound(phase), 1.0F, this.phasePitch(phase));
+         String title;
+         if (this.plugin.settings().round().phaseTitles() && (title = this.phaseTitle(phase)) != null) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+               player.sendTitle(title, "", 10, 50, 20);
+            }
+         }
+
+         this.plugin.logGame("Lava phase reached: " + phase.configKey() + " at Y=" + this.currentY + ", speed=" + this.formatSeconds(speed) + "s.");
+      }
+   }
+
+   private String phaseTitle(LavaPhase phase) {
+      return switch (phase) {
+         case Y0_TO_Y60 -> "" + ChatColor.WHITE + ChatColor.BOLD + "Y=0";
+         case Y60_TO_Y100 -> "" + ChatColor.GREEN + ChatColor.BOLD + "Y=60";
+         case Y100_TO_DEATHMATCH -> "" + ChatColor.RED + ChatColor.BOLD + "Y=100";
+         case DEATHMATCH_TO_TOP -> "" + ChatColor.RED + ChatColor.BOLD + "BORDER CLOSING";
+         case START_TO_Y0 -> null;
+      };
+   }
+
+   private String phaseChatMessage(LavaPhase phase, double speed) {
+      String rate = ChatColor.DARK_GRAY + " (1 block / " + this.formatSeconds(speed) + "s)";
+      String template = this.plugin.settings().round().milestoneMessageTemplates().get(phase);
+      if (template != null && !template.isBlank()) {
+         String y = switch (phase) {
             case Y0_TO_Y60 -> "0";
             case Y60_TO_Y100 -> "60";
             case Y100_TO_DEATHMATCH -> "100";
-            case DEATHMATCH_TO_TOP -> Integer.toString(plugin.settings().round().deathmatchStartY());
-            case START_TO_Y0 -> Integer.toString(plugin.settings().round().startLavaY());
-        };
-        return colorTemplate(template)
-                .replace("{rate}", rate)
-                .replace("{speed}", formatSeconds(speed))
-                .replace("{y}", y);
-    }
+            case DEATHMATCH_TO_TOP -> Integer.toString(this.plugin.settings().round().deathmatchStartY());
+            case START_TO_Y0 -> Integer.toString(this.roundStartLavaY());
+         };
+         return this.colorTemplate(template).replace("{rate}", rate).replace("{speed}", this.formatSeconds(speed)).replace("{y}", y);
+      } else {
+         return null;
+      }
+   }
 
-    private String colorTemplate(String template) {
-        String colored = template
-                .replace("{white}", ChatColor.WHITE.toString())
-                .replace("{gray}", ChatColor.GRAY.toString())
-                .replace("{dark_gray}", ChatColor.DARK_GRAY.toString())
-                .replace("{green}", ChatColor.GREEN.toString())
-                .replace("{red}", ChatColor.RED.toString())
-                .replace("{dark_red}", ChatColor.DARK_RED.toString())
-                .replace("{yellow}", ChatColor.YELLOW.toString())
-                .replace("{aqua}", ChatColor.AQUA.toString())
-                .replace("{gold}", ChatColor.GOLD.toString())
-                .replace("{bold}", ChatColor.BOLD.toString())
-                .replace("{reset}", ChatColor.RESET.toString());
-        return ChatColor.translateAlternateColorCodes('&', colored);
-    }
+   private String colorTemplate(String template) {
+      String colored = template.replace("{white}", ChatColor.WHITE.toString())
+         .replace("{gray}", ChatColor.GRAY.toString())
+         .replace("{dark_gray}", ChatColor.DARK_GRAY.toString())
+         .replace("{green}", ChatColor.GREEN.toString())
+         .replace("{red}", ChatColor.RED.toString())
+         .replace("{dark_red}", ChatColor.DARK_RED.toString())
+         .replace("{yellow}", ChatColor.YELLOW.toString())
+         .replace("{aqua}", ChatColor.AQUA.toString())
+         .replace("{gold}", ChatColor.GOLD.toString())
+         .replace("{bold}", ChatColor.BOLD.toString())
+         .replace("{reset}", ChatColor.RESET.toString());
+      return ChatColor.translateAlternateColorCodes('&', colored);
+   }
 
-    private Sound phaseSound(LavaPhase phase) {
-        return switch (phase) {
-            case Y0_TO_Y60 -> Sound.ENTITY_WARDEN_ROAR;
-            case Y60_TO_Y100 -> Sound.ENTITY_WITHER_SPAWN;
-            case Y100_TO_DEATHMATCH -> Sound.ENTITY_ENDER_DRAGON_GROWL;
-            case DEATHMATCH_TO_TOP -> Sound.BLOCK_SCULK_SHRIEKER_SHRIEK;
-            case START_TO_Y0 -> Sound.BLOCK_BELL_USE;
-        };
-    }
+   private Sound phaseSound(LavaPhase phase) {
+      return switch (phase) {
+         case Y0_TO_Y60 -> Sound.ENTITY_WARDEN_ROAR;
+         case Y60_TO_Y100 -> Sound.ENTITY_WITHER_SPAWN;
+         case Y100_TO_DEATHMATCH -> Sound.ENTITY_ENDER_DRAGON_GROWL;
+         case DEATHMATCH_TO_TOP -> Sound.BLOCK_SCULK_SHRIEKER_SHRIEK;
+         case START_TO_Y0 -> Sound.BLOCK_BELL_USE;
+      };
+   }
 
-    private float phasePitch(LavaPhase phase) {
-        return switch (phase) {
-            case Y0_TO_Y60 -> 0.8F;
-            case DEATHMATCH_TO_TOP -> 0.7F;
-            default -> 1.0F;
-        };
-    }
+   private float phasePitch(LavaPhase phase) {
+      return switch (phase) {
+         case Y0_TO_Y60 -> 0.8F;
+         case DEATHMATCH_TO_TOP -> 0.7F;
+         default -> 1.0F;
+      };
+   }
 
-    private void checkWinCondition() {
-        plugin.logGame("checkWinCondition() called, state=" + state);
-        if (state != GameState.RUNNING && state != GameState.DEATHMATCH) {
-            plugin.logGame("  - State is not RUNNING/DEATHMATCH, returning early");
-            return;
-        }
-        List<Player> alive = alivePlayers();
-        plugin.logGame("  - Alive players: " + alive.size());
-        if (isTeamMode()) {
-            plugin.logGame("  - Team mode detected");
-            Set<String> teams = new HashSet<>();
-            for (Player player : alive) {
-                String team = playerTeams.get(player.getUniqueId());
-                if (team != null) {
-                    teams.add(team);
-                }
-            }
-            plugin.logGame("  - Teams remaining: " + teams.size() + " " + teams);
-            if (teams.size() <= 1) {
-                plugin.logGame("  - Win condition met! Starting celebration");
-                startCelebration(alive.isEmpty() ? null : alive.getFirst(),
-                        teams.isEmpty() ? null : teams.iterator().next());
-            }
-            return;
-        }
-        plugin.logGame("  - Free-for-all mode");
-        if (alive.size() > 1) {
-            plugin.logGame("  - More than 1 player alive, no winner yet");
-            return;
-        }
-        plugin.logGame("  - Win condition met! Starting celebration");
-        startCelebration(alive.isEmpty() ? null : alive.getFirst(), null);
-    }
-
-    private boolean isTeamMode() {
-        return activeMode == GameModeType.TEAM_CHAOS || activeMode == GameModeType.JUGGERNAUT;
-    }
-
-    private String teamDisplayName(String teamName) {
-        return switch (teamName) {
-            case "lr_red" -> ChatColor.RED + "Red Team";
-            case "lr_blue" -> ChatColor.BLUE + "Blue Team";
-            case "lr_naut" -> ChatColor.DARK_RED + "The Juggernaut";
-            case "lr_hunters" -> ChatColor.BLUE + "The Hunters";
-            default -> ChatColor.GRAY + "A team";
-        };
-    }
-
-    private void showWinnerTitle(String winnerName) {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            player.sendTitle(ChatColor.GOLD + "" + ChatColor.BOLD + winnerName,
-                    ChatColor.YELLOW + "has won the round!",
-                    5, 20, 5);
-        }
-    }
-
-    private void broadcastTopKills() {
-        List<Map.Entry<UUID, Integer>> top = kills.entrySet().stream()
-                .sorted((a, b) -> b.getValue() - a.getValue())
-                .limit(3)
-                .toList();
-        if (top.isEmpty()) {
-            return;
-        }
-        broadcast(ChatColor.GRAY + "" + ChatColor.BOLD + "Top Kills Leaderboard");
-        for (int i = 0; i < top.size(); i++) {
-            Player player = Bukkit.getPlayer(top.get(i).getKey());
-            String name = player != null ? player.getName() : Bukkit.getOfflinePlayer(top.get(i).getKey()).getName();
-            broadcast(ChatColor.GRAY + "#" + (i + 1) + " " + (name == null ? "?" : name)
-                    + " - " + top.get(i).getValue() + " kills");
-        }
-    }
-
-    private List<CelebrationNpcManager.PlayerResult> topKillerResults() {
-        return kills.entrySet().stream()
-                .filter(entry -> entry.getValue() > 0)
-                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
-                .limit(3)
-                .map(entry -> new CelebrationNpcManager.PlayerResult(
-                        entry.getKey(),
-                        playerName(entry.getKey()),
-                        entry.getValue()))
-                .toList();
-    }
-
-    private String playerName(UUID uuid) {
-        Player online = Bukkit.getPlayer(uuid);
-        if (online != null) {
-            return online.getName();
-        }
-        String offline = Bukkit.getOfflinePlayer(uuid).getName();
-        return offline == null ? "Unknown" : offline;
-    }
-
-    private void startCelebration(Player winner, String winningTeam) {
-        plugin.logGame("=== CELEBRATION START ===");
-        plugin.logGame("Winner: " + (winner != null ? winner.getName() : "none") + ", WinningTeam: " + winningTeam);
-        if (state == GameState.CELEBRATION || state == GameState.WAITING) {
-            plugin.logGame("EARLY RETURN: state=" + state);
-            return;
-        }
-        plugin.logGame("Stopping tasks...");
-        stopTasks();
-        state = GameState.CELEBRATION;
-        killClaims.clear();
-        World world = arenaService.mainWorld();
-        plugin.logGame("Setting round PVP to false for celebration");
-        setRoundPvp(world, false, "celebration");
-
-        plugin.logGame("Clearing saved flight states");
-        savedFlightStates.clear();
-        plugin.logGame("Showing all players");
-        showAllPlayers();
-
-        // Record leaderboard stats
-        plugin.logGame("Recording leaderboard stats...");
-        recordLeaderboardStats(winner, winningTeam);
-
-        // Announce the result immediately.
-        if (winningTeam != null) {
-            broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + teamDisplayName(winningTeam)
-                    + ChatColor.GOLD + ChatColor.BOLD + " wins!");
-            showWinnerTitle(teamDisplayName(winningTeam));
-        } else if (winner != null) {
-            broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + winner.getName() + " wins!");
-            showWinnerTitle(ChatColor.GOLD + "" + ChatColor.BOLD + winner.getName());
-        } else {
-            broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + "Round ended with no winner.");
-        }
-        plugin.logGame("Broadcasting top kills...");
-        broadcastTopKills();
-
-        // Wait a few seconds so the player who just died can respawn and join the gamemode
-        // change + celebration effects, instead of missing them while on the death screen.
-        int delayTicks = 3 * 20;
-        BukkitTask setup = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (state != GameState.CELEBRATION) {
-                return;
-            }
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                prepareCelebrationParticipant(player);
-            }
-            plugin.celebrationNpcs().spawnCelebrationNpcs(winner, topKillerResults());
-            if (winner != null) {
-                startFireworkLoop(winner);
-            }
-        }, delayTicks);
-        tasks.add(setup);
-
-        BukkitTask finish = Bukkit.getScheduler().runTaskLater(plugin,
-                this::finishCelebration,
-                delayTicks + plugin.settings().celebration().seconds() * 20L);
-        tasks.add(finish);
-        plugin.logGame("Celebration started: winner=" + (winner == null ? "none" : winner.getName())
-                + ", seconds=" + plugin.settings().celebration().seconds() + ".");
-    }
-
-    private void prepareCelebrationParticipant(Player player) {
-        plugin.logGame("prepareCelebrationParticipant() for: " + player.getName());
-        // Celebrate up in the lobby, not down in the lava arena (configurable).
-        if (plugin.settings().celebration().lobbyCelebration()) {
-            plugin.logGame("  - Celebration in lobby enabled, teleporting");
-            Location celebration = celebrationLocation();
-            if (celebration != null) {
-                plugin.logGame("  - Teleporting to: " + formatLocation(celebration));
-                player.teleport(celebration);
+   private void checkWinCondition() {
+      this.plugin.logGame("checkWinCondition() called, state=" + this.state);
+      if (this.state != GameState.RUNNING && this.state != GameState.DEATHMATCH) {
+         this.plugin.logGame("  - State is not RUNNING/DEATHMATCH, returning early");
+      } else {
+         List<Player> alive = this.alivePlayers();
+         this.plugin.logGame("  - Alive players: " + alive.size());
+         if (this.soloRound) {
+            // A force-started round with one player never "wins" by being the last one alive; it runs
+            // until that player dies (or leaves) or the lava reaches the height limit.
+            int maxY = this.plugin.settings().round().maxLavaY();
+            if (alive.isEmpty()) {
+               this.plugin.logGame("  - Solo round: player is gone, ending round");
+               this.startCelebration(null, null);
+            } else if (this.currentY >= maxY) {
+               this.plugin.logGame("  - Solo round: lava reached maxLavaY=" + maxY + ", ending round");
+               this.startCelebration(alive.getFirst(), null);
             } else {
-                plugin.logGame("  - Celebration location is null, cannot teleport");
+               this.plugin.logGame("  - Solo round: continuing, lavaY=" + this.currentY + "/" + maxY);
             }
-        }
-        plugin.logGame("  - Saving flight state: allow=" + player.getAllowFlight() + ", flying=" + player.isFlying());
-        savedFlightStates.putIfAbsent(player.getUniqueId(),
-                new FlightState(player.getAllowFlight(), player.isFlying()));
-        plugin.logGame("  - Current gamemode: " + player.getGameMode());
-        if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
-            plugin.logGame("  - Setting gamemode to ADVENTURE");
-            player.setGameMode(GameMode.ADVENTURE);
-        }
-        plugin.logGame("  - Enabling flight");
-        player.setAllowFlight(true);
-        player.setFlying(true);
-        plugin.logGame("  - Applying celebration effects");
-        applyCelebrationEffects(player);
-        plugin.logGame("prepareCelebrationParticipant() complete");
-    }
-
-    private Location celebrationLocation() {
-        LavaConfig.Celebration celebration = plugin.settings().celebration();
-        if (celebration.configured()) {
-            World world = Bukkit.getWorld(celebration.world());
-            if (world == null && celebration.world().equals(plugin.settings().lobby().world())) {
-                world = arenaService.lobbyWorld();
-            }
-            if (world == null) {
-                plugin.logGame("celebrationLocation: configured world is not loaded: " + celebration.world());
-                return arenaService.lobbyLocation();
-            }
-            return new Location(world, celebration.x(), celebration.y(), celebration.z(),
-                    celebration.yaw(), celebration.pitch());
-        }
-        return arenaService.lobbyLocation();
-    }
-
-    private void startFireworkLoop(Player winner) {
-        BukkitTask task = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (state != GameState.CELEBRATION || !winner.isOnline()) {
-                    cancel();
-                    return;
-                }
-                int min = plugin.settings().celebration().minFireworks();
-                int max = plugin.settings().celebration().maxFireworks();
-                int count = min + random.nextInt(Math.max(1, max - min + 1));
-                for (int i = 0; i < count; i++) {
-                    double angle = (Math.PI * 2.0D * i) / count;
-                    Location location = winner.getLocation().clone().add(Math.cos(angle) * 4.0D, 1.0D,
-                            Math.sin(angle) * 4.0D);
-                    spawnFirework(location);
-                }
-            }
-        }.runTaskTimer(plugin, 0L, plugin.settings().celebration().fireworkIntervalTicks());
-        tasks.add(task);
-    }
-
-    private void spawnFirework(Location location) {
-        World world = location.getWorld();
-        if (world == null) {
             return;
-        }
-        Color[] palette = {Color.RED, Color.ORANGE, Color.YELLOW, Color.LIME, Color.AQUA, Color.FUCHSIA, Color.WHITE};
-        FireworkEffect.Type[] shapes = {FireworkEffect.Type.BALL, FireworkEffect.Type.BALL_LARGE,
-                FireworkEffect.Type.STAR, FireworkEffect.Type.BURST};
-        FireworkEffect effect = FireworkEffect.builder()
-                .with(shapes[random.nextInt(shapes.length)])
-                .withColor(palette[random.nextInt(palette.length)], palette[random.nextInt(palette.length)])
-                .withFade(palette[random.nextInt(palette.length)])
-                .trail(true)
-                .flicker(true)
-                .build();
-        // Apply the effect via the spawn consumer so it's set BEFORE the rocket ticks/detonates.
-        world.spawn(location, Firework.class, (java.util.function.Consumer<Firework>) firework -> {
+         }
+
+         if (this.isTeamMode()) {
+            this.plugin.logGame("  - Team mode detected");
+            HashSet<String> teams = new HashSet<>();
+
+            for (Player player : alive) {
+               String team = this.playerTeams.get(player.getUniqueId());
+               if (team != null) {
+                  teams.add(team);
+               }
+            }
+
+            this.plugin.logGame("  - Teams remaining: " + teams.size() + " " + teams);
+            if (teams.size() <= 1) {
+               this.plugin.logGame("  - Win condition met! Starting celebration");
+               this.startCelebration(alive.isEmpty() ? null : alive.getFirst(), teams.isEmpty() ? null : teams.iterator().next());
+            }
+         } else {
+            this.plugin.logGame("  - Free-for-all mode");
+            if (alive.size() > 1) {
+               this.plugin.logGame("  - More than 1 player alive, no winner yet");
+            } else {
+               this.plugin.logGame("  - Win condition met! Starting celebration");
+               this.startCelebration(alive.isEmpty() ? null : alive.getFirst(), null);
+            }
+         }
+      }
+   }
+
+   private boolean isTeamMode() {
+      return this.activeMode == GameModeType.TEAM_CHAOS || this.activeMode == GameModeType.JUGGERNAUT;
+   }
+
+   private String teamDisplayName(String teamName) {
+      return switch (teamName) {
+         case "lr_red" -> ChatColor.RED + "Red Team";
+         case "lr_blue" -> ChatColor.BLUE + "Blue Team";
+         case "lr_naut" -> ChatColor.DARK_RED + "The Juggernaut";
+         case "lr_hunters" -> ChatColor.BLUE + "The Hunters";
+         default -> ChatColor.GRAY + "A team";
+      };
+   }
+
+   private void showWinnerTitle(String winnerName) {
+      for (Player player : Bukkit.getOnlinePlayers()) {
+         player.sendTitle("" + ChatColor.GOLD + ChatColor.BOLD + winnerName, ChatColor.YELLOW + "has won the round!", 5, 20, 5);
+      }
+   }
+
+   private void broadcastTopKills() {
+      List top = this.kills.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(3L).toList();
+      if (!top.isEmpty()) {
+         this.broadcast("" + ChatColor.GRAY + ChatColor.BOLD + "Top Kills Leaderboard");
+
+         for (int i = 0; i < top.size(); i++) {
+            Player player = Bukkit.getPlayer((UUID)((Entry)top.get(i)).getKey());
+            String name = player != null ? player.getName() : Bukkit.getOfflinePlayer((UUID)((Entry)top.get(i)).getKey()).getName();
+            this.broadcast(ChatColor.GRAY + "#" + (i + 1) + " " + (name == null ? "?" : name) + " - " + ((Entry)top.get(i)).getValue() + " kills");
+         }
+      }
+   }
+
+   private List<CelebrationNpcManager.PlayerResult> topKillerResults() {
+      return this.kills
+         .entrySet()
+         .stream()
+         .filter(entry -> entry.getValue() > 0)
+         .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+         .limit(3L)
+         .map(entry -> new CelebrationNpcManager.PlayerResult(entry.getKey(), this.playerName(entry.getKey()), entry.getValue()))
+         .toList();
+   }
+
+   private String playerName(UUID uuid) {
+      Player online = Bukkit.getPlayer(uuid);
+      if (online != null) {
+         return online.getName();
+      } else {
+         String offline = Bukkit.getOfflinePlayer(uuid).getName();
+         return offline == null ? "Unknown" : offline;
+      }
+   }
+
+   private void startCelebration(Player winner, String winningTeam) {
+      this.plugin.logGame("=== CELEBRATION START ===");
+      this.plugin.logGame("Winner: " + (winner != null ? winner.getName() : "none") + ", WinningTeam: " + winningTeam);
+      if (this.state != GameState.CELEBRATION && this.state != GameState.WAITING) {
+         this.plugin.logGame("Stopping tasks...");
+         this.stopTasks();
+         this.state = GameState.CELEBRATION;
+         this.killClaims.clear();
+         World world = this.arenaService.mainWorld();
+         this.plugin.logGame("Setting round PVP to false for celebration");
+         this.setRoundPvp(world, false, "celebration");
+         this.plugin.logGame("Clearing saved flight states");
+         this.savedFlightStates.clear();
+         this.plugin.logGame("Showing all players");
+         this.showAllPlayers();
+         if (this.soloRound) {
+            this.plugin.logGame("Solo round: leaderboard win not recorded");
+         } else {
+            this.plugin.logGame("Recording leaderboard stats...");
+            this.recordLeaderboardStats(winner, winningTeam);
+         }
+
+         if (this.soloRound) {
+            if (winner != null) {
+               this.broadcast("" + ChatColor.GOLD + ChatColor.BOLD + winner.getName() + " survived until the lava reached the top!");
+               for (Player player : Bukkit.getOnlinePlayers()) {
+                  player.sendTitle("" + ChatColor.GOLD + ChatColor.BOLD + winner.getName(), ChatColor.YELLOW + "survived the lava!", 5, 20, 5);
+               }
+            } else {
+               this.broadcast("" + ChatColor.GOLD + ChatColor.BOLD + "Solo round over: the lava won.");
+            }
+         } else if (winningTeam != null) {
+            this.broadcast("" + ChatColor.GOLD + ChatColor.BOLD + this.teamDisplayName(winningTeam) + ChatColor.GOLD + ChatColor.BOLD + " wins!");
+            this.showWinnerTitle(this.teamDisplayName(winningTeam));
+         } else if (winner != null) {
+            this.broadcast("" + ChatColor.GOLD + ChatColor.BOLD + winner.getName() + " wins!");
+            this.showWinnerTitle("" + ChatColor.GOLD + ChatColor.BOLD + winner.getName());
+         } else {
+            this.broadcast("" + ChatColor.GOLD + ChatColor.BOLD + "Round ended with no winner.");
+         }
+
+         this.plugin.logGame("Broadcasting top kills...");
+         this.broadcastTopKills();
+         int delayTicks = 60;
+         BukkitTask setup = Bukkit.getScheduler().runTaskLater(this.plugin, () -> {
+            if (this.state == GameState.CELEBRATION) {
+               for (Player player : Bukkit.getOnlinePlayers()) {
+                  this.prepareCelebrationParticipant(player);
+               }
+
+               this.plugin.celebrationNpcs().spawnCelebrationNpcs(winner, this.topKillerResults());
+               if (winner != null) {
+                  this.startFireworkLoop(winner);
+               }
+            }
+         }, delayTicks);
+         this.tasks.add(setup);
+         BukkitTask finish = Bukkit.getScheduler()
+            .runTaskLater(this.plugin, this::finishCelebration, delayTicks + this.plugin.settings().celebration().seconds() * 20L);
+         this.tasks.add(finish);
+         this.plugin
+            .logGame(
+               "Celebration started: winner="
+                  + (winner == null ? "none" : winner.getName())
+                  + ", seconds="
+                  + this.plugin.settings().celebration().seconds()
+                  + "."
+            );
+      } else {
+         this.plugin.logGame("EARLY RETURN: state=" + this.state);
+      }
+   }
+
+   private void prepareCelebrationParticipant(Player player) {
+      this.plugin.logGame("prepareCelebrationParticipant() for: " + player.getName());
+      if (this.plugin.settings().celebration().lobbyCelebration()) {
+         this.plugin.logGame("  - Celebration in lobby enabled, teleporting");
+         Location celebration = this.celebrationLocation();
+         if (celebration != null) {
+            this.plugin.logGame("  - Teleporting to: " + this.formatLocation(celebration));
+            player.teleport(celebration);
+         } else {
+            this.plugin.logGame("  - Celebration location is null, cannot teleport");
+         }
+      }
+
+      this.plugin.logGame("  - Saving flight state: allow=" + player.getAllowFlight() + ", flying=" + player.isFlying());
+      this.savedFlightStates.putIfAbsent(player.getUniqueId(), new FlightState(player.getAllowFlight(), player.isFlying()));
+      this.plugin.logGame("  - Current gamemode: " + player.getGameMode());
+      if (player.getGameMode() == GameMode.SPECTATOR || this.shouldManageGameMode(player)) {
+         this.plugin.logGame("  - Setting gamemode to ADVENTURE");
+         player.setGameMode(GameMode.ADVENTURE);
+      }
+
+      this.plugin.logGame("  - Enabling flight");
+      player.setAllowFlight(true);
+      player.setFlying(true);
+      this.plugin.logGame("  - Applying celebration effects");
+      this.applyCelebrationEffects(player);
+      this.plugin.logGame("prepareCelebrationParticipant() complete");
+   }
+
+   private Location celebrationLocation() {
+      LavaConfig.Celebration celebration = this.plugin.settings().celebration();
+      if (celebration.configured()) {
+         World world = Bukkit.getWorld(celebration.world());
+         if (world == null && celebration.world().equals(this.plugin.settings().lobby().world())) {
+            world = this.arenaService.lobbyWorld();
+         }
+
+         if (world == null) {
+            this.plugin.logGame("celebrationLocation: configured world is not loaded: " + celebration.world());
+            return this.arenaService.lobbyLocation();
+         } else {
+            return new Location(world, celebration.x(), celebration.y(), celebration.z(), celebration.yaw(), celebration.pitch());
+         }
+      } else {
+         return this.arenaService.lobbyLocation();
+      }
+   }
+
+   private void startFireworkLoop(final Player winner) {
+      BukkitTask task = (new BukkitRunnable() {
+         final GameManager this$0;
+
+         {
+            Objects.requireNonNull(GameManager.this);
+            this.this$0 = GameManager.this;
+         }
+
+         public void run() {
+            if (this.this$0.state == GameState.CELEBRATION && winner.isOnline()) {
+               int min = this.this$0.plugin.settings().celebration().minFireworks();
+               int max = this.this$0.plugin.settings().celebration().maxFireworks();
+               int count = min + this.this$0.random.nextInt(Math.max(1, max - min + 1));
+
+               for (int i = 0; i < count; i++) {
+                  double angle = (Math.PI * 2) * i / count;
+                  Location location = winner.getLocation().clone().add(Math.cos(angle) * 4.0, 1.0, Math.sin(angle) * 4.0);
+                  this.this$0.spawnFirework(location);
+               }
+            } else {
+               this.cancel();
+            }
+         }
+      }).runTaskTimer(this.plugin, 0L, this.plugin.settings().celebration().fireworkIntervalTicks());
+      this.tasks.add(task);
+   }
+
+   private void spawnFirework(Location location) {
+      World world = location.getWorld();
+      if (world != null) {
+         Color[] palette = new Color[]{Color.RED, Color.ORANGE, Color.YELLOW, Color.LIME, Color.AQUA, Color.FUCHSIA, Color.WHITE};
+         Type[] shapes = new Type[]{Type.BALL, Type.BALL_LARGE, Type.STAR, Type.BURST};
+         FireworkEffect effect = FireworkEffect.builder()
+            .with(shapes[this.random.nextInt(shapes.length)])
+            .withColor(new Color[]{palette[this.random.nextInt(palette.length)], palette[this.random.nextInt(palette.length)]})
+            .withFade(palette[this.random.nextInt(palette.length)])
+            .trail(true)
+            .flicker(true)
+            .build();
+         world.spawn(location, Firework.class, firework -> {
             FireworkMeta meta = firework.getFireworkMeta();
             meta.addEffect(effect);
             meta.setPower(1);
             firework.setFireworkMeta(meta);
-        });
-    }
+         });
+      }
+   }
 
-    private void recordLeaderboardStats(Player winner, String winningTeam) {
-        // Rounds are credited when the round commits, and kills are credited live in handleKill().
-        if (!plugin.gamemodes().settings(activeMode).countWin()) {
-            return;
-        }
-        boolean changed = false;
-        if (winningTeam != null) {
-            // Team mode: record wins for the winning team
-            for (Map.Entry<UUID, String> entry : playerTeams.entrySet()) {
-                if (winningTeam.equals(entry.getValue())) {
-                    Player player = Bukkit.getPlayer(entry.getKey());
-                    if (player != null) {
-                        plugin.leaderboard().recordPlayerWin(entry.getKey(), player.getName());
-                        changed = true;
-                    }
-                }
+   private void recordLeaderboardStats(Player winner, String winningTeam) {
+      if (this.plugin.gamemodes().settings(this.activeMode).countWin()) {
+         boolean changed = false;
+         if (winningTeam != null) {
+            for (Entry<UUID, String> entry : this.playerTeams.entrySet()) {
+               Player player;
+               if (winningTeam.equals(entry.getValue()) && (player = Bukkit.getPlayer(entry.getKey())) != null) {
+                  this.plugin.leaderboard().recordPlayerWin(entry.getKey(), player.getName());
+                  changed = true;
+               }
             }
-        } else if (winner != null) {
-            // Free-for-all mode: record win for winner
-            plugin.leaderboard().recordPlayerWin(winner.getUniqueId(), winner.getName());
+         } else if (winner != null) {
+            this.plugin.leaderboard().recordPlayerWin(winner.getUniqueId(), winner.getName());
             changed = true;
-        }
-        if (changed) {
-            plugin.leaderboard().saveStats();
-            plugin.leaderboard().updateDisplay();
-        }
-    }
+         }
 
-    private void finishCelebration() {
-        plugin.logGame("=== FINISH CELEBRATION START ===");
-        plugin.logGame("Current state: " + state);
-        plugin.logGame("Stopping all tasks...");
-        stopTasks();
-        World world = arenaService.mainWorld();
-        plugin.logGame("World: " + (world != null ? world.getName() : "null"));
-        cleanupCelebrationNpcs();
-        if (world != null) {
-            plugin.logGame("Restoring world state...");
-            restoreWorldState(world);
-        }
-        plugin.logGame("Releasing force-loaded chunks...");
-        arenaService.releaseForceLoadedChunks(forceLoadedChunks);
-        plugin.logGame("Saving leaderboard stats...");
-        plugin.leaderboard().saveStats();
-        plugin.logGame("Cleaning up round memory...");
-        cleanupRoundMemory();
-        state = GameState.WAITING;
-        plugin.logGame("State set to WAITING, calling finalLobbyCleanup...");
-        finalLobbyCleanup();
+         if (changed) {
+            this.plugin.leaderboard().saveStats();
+            this.plugin.leaderboard().updateDisplay();
+         }
+      }
+   }
 
-        // Wipe all ender chest data after game
-        plugin.logGame("Wiping all ender chest data...");
-        wipeEnderChests();
+   private void finishCelebration() {
+      this.plugin.logGame("=== FINISH CELEBRATION START ===");
+      this.plugin.logGame("Current state: " + this.state);
+      HashSet<UUID> participantsToClean = new HashSet<>(this.roundParticipants);
+      ArenaBounds arenaToClean = this.arenaBounds;
+      this.plugin.logGame("Stopping all tasks...");
+      this.stopTasks();
+      World world = this.arenaService.mainWorld();
+      this.plugin.logGame("World: " + (world != null ? world.getName() : "null"));
+      this.cleanupCelebrationNpcs();
+      if (world != null) {
+         this.plugin.logGame("Restoring world state...");
+         this.restoreWorldState(world);
+      }
 
-        // Track games and manage world resets
-        int autoResetLimit = plugin.settings().autoResetWorldAfterGames();
-        if (autoResetLimit > 0) {
-            gamesPlayedSinceReset++;
-            plugin.logGame("Games played since reset: " + gamesPlayedSinceReset + "/" + autoResetLimit);
-            if (gamesPlayedSinceReset >= autoResetLimit) {
-                plugin.logGame("=== AUTO WORLD RESET TRIGGERED ===");
-                broadcast(ChatColor.RED + "" + ChatColor.BOLD + "🔄 WORLD REGENERATING");
-                broadcast(ChatColor.YELLOW + "Storing arena locations and clearing overworld chunks...");
-                plugin.logGame("Storing used arena locations in cache...");
-                storeArenasInCache();
-                plugin.logGame("Deleting overworld chunks...");
-                deleteOverworldChunks();
-                broadcast(ChatColor.GREEN + "✓ World regenerated! Fresh maps incoming.");
-                plugin.logGame("World reset complete. Cached " + plugin.arenaLocationCache().getTotalCachedArenas() + " arena locations.");
-                gamesPlayedSinceReset = 0;
+      this.plugin.logGame("Releasing force-loaded chunks...");
+      this.arenaService.releaseForceLoadedChunks(this.forceLoadedChunks);
+      this.plugin.logGame("Saving leaderboard stats...");
+      this.plugin.leaderboard().saveStats();
+      this.plugin.logGame("Cleaning up round memory...");
+      this.cleanupRoundMemory();
+      this.state = GameState.WAITING;
+      this.plugin.logGame("State set to WAITING, calling finalLobbyCleanup...");
+      this.finalLobbyCleanup(participantsToClean, arenaToClean);
+      int autoResetLimit = this.plugin.settings().autoResetWorldAfterGames();
+      if (autoResetLimit > 0) {
+         this.gamesPlayedSinceReset++;
+         this.plugin.logGame("Games played since reset: " + this.gamesPlayedSinceReset + "/" + autoResetLimit);
+         if (this.gamesPlayedSinceReset >= autoResetLimit) {
+            this.plugin.logGame("=== AUTO WORLD RESET TRIGGERED ===");
+            this.broadcast("" + ChatColor.RED + ChatColor.BOLD + "\ud83d\udd04 WORLD REGENERATING");
+            this.broadcast(ChatColor.YELLOW + "Storing arena locations and clearing overworld chunks...");
+            this.plugin.logGame("Storing used arena locations in cache...");
+            this.storeArenasInCache();
+            this.plugin.logGame("Deleting overworld chunks...");
+            this.deleteOverworldChunks();
+            this.broadcast(ChatColor.GREEN + "✓ World regenerated! Fresh maps incoming.");
+            this.plugin.logGame("World reset complete. Cached " + this.plugin.arenaLocationCache().getTotalCachedArenas() + " arena locations.");
+            this.gamesPlayedSinceReset = 0;
+         }
+      }
+
+      this.plugin.logGame("=== CELEBRATION FINISHED ===");
+   }
+
+   private void storeArenasInCache() {
+      for (ArenaCenter center : this.arenaStore.usedCenters()) {
+         this.plugin.arenaLocationCache().addArena(center, false, false);
+      }
+   }
+
+   private void deleteOverworldChunks() {
+      World world = this.arenaService.mainWorld();
+      if (world == null) {
+         this.plugin.logGame("Cannot reset world: main world is null");
+      } else {
+         String worldName = world.getName();
+         if (worldName.equals(this.plugin.settings().lobby().world())) {
+            this.plugin.logGame("SAFETY: Refusing to delete lobby dimension chunks!");
+         } else {
+            File worldFolder = world.getWorldFolder();
+            File regionFolder = new File(worldFolder, "region");
+            if (!regionFolder.exists()) {
+               this.plugin.logGame("Region folder does not exist: " + regionFolder.getAbsolutePath());
+            } else {
+               File[] regionFiles = regionFolder.listFiles((dir, name) -> name.endsWith(".mca"));
+               if (regionFiles != null && regionFiles.length != 0) {
+                  int deleted = 0;
+
+                  for (File file : regionFiles) {
+                     if (file.delete()) {
+                        deleted++;
+                     }
+                  }
+
+                  this.plugin.logGame("Deleted " + deleted + " region files from " + worldName);
+               } else {
+                  this.plugin.logGame("No region files found to delete");
+               }
             }
-        }
+         }
+      }
+   }
 
-        plugin.logGame("=== CELEBRATION FINISHED ===");
-    }
+   private void cleanupCelebrationNpcs() {
+      if (this.plugin.settings().celebration().keepCelebrationNPC()) {
+         this.plugin.logGame("Keeping celebration NPCs until the next celebration replaces them.");
+      } else {
+         this.plugin.logGame("Removing celebration NPCs...");
+         this.plugin.celebrationNpcs().removeActiveNpcs();
+      }
+   }
 
-    private void storeArenasInCache() {
-        for (ArenaCenter center : arenaStore.usedCenters()) {
-            // Simple heuristic: check if it was a village/desert by distance
-            plugin.arenaLocationCache().addArena(center, false, false);
-        }
-    }
+   private void finalLobbyCleanup(Set<UUID> participantIds, ArenaBounds completedArena) {
+      this.plugin.logGame("=== FINAL LOBBY CLEANUP START ===");
+      World world = this.arenaService.mainWorld();
+      this.plugin.logGame("Main world: " + (world != null ? world.getName() : "null"));
+      if (!this.roundEndEventFired && this.currentRoundId != null) {
+         this.roundEndEventFired = true;
+         this.plugin.getServer().getPluginManager().callEvent(new LavaRoundEndedEvent(this.currentRoundId, participantIds));
+         this.plugin.logGame("Published LavaRoundEndedEvent: roundId=" + this.currentRoundId + ", participants=" + participantIds.size());
+      }
 
-    private void deleteOverworldChunks() {
-        World world = arenaService.mainWorld();
-        if (world == null) {
-            plugin.logGame("Cannot reset world: main world is null");
-            return;
-        }
+      List<Player> onlinePlayers = Bukkit.getOnlinePlayers().stream().map(player -> (Player)player).collect(Collectors.toList());
+      this.plugin.logGame("Online players for cleanup: " + onlinePlayers.size() + " (round participants=" + participantIds.size() + ")");
+      int clearedEveryoneInventoryStacks = 0;
+      int clearedEveryoneEnderChestStacks = 0;
 
-        String worldName = world.getName();
-        String lobbyWorldName = plugin.settings().lobby().world();
+      for (Player player : onlinePlayers) {
+         clearedEveryoneInventoryStacks += this.clearNonDeliveryItems(player.getInventory());
+         clearedEveryoneEnderChestStacks += this.clearNonDeliveryItems(player.getEnderChest());
+      }
 
-        // Safety check: never delete the lobby dimension
-        if (worldName.equals(lobbyWorldName)) {
-            plugin.logGame("SAFETY: Refusing to delete lobby dimension chunks!");
-            return;
-        }
+      this.plugin
+         .logGame(
+            "Cleared every online player's inventory and ender chest after the round: "
+               + clearedEveryoneInventoryStacks
+               + " inventory stacks, "
+               + clearedEveryoneEnderChestStacks
+               + " ender chest stacks."
+         );
 
-        java.io.File worldFolder = world.getWorldFolder();
-        java.io.File regionFolder = new java.io.File(worldFolder, "region");
+      for (Player player2 : onlinePlayers) {
+         this.plugin.logGame("  Cleaning up player: " + player2.getName());
+         this.plugin.logGame("    - Removing potion effects (" + player2.getActivePotionEffects().size() + " effects)");
 
-        if (!regionFolder.exists()) {
-            plugin.logGame("Region folder does not exist: " + regionFolder.getAbsolutePath());
-            return;
-        }
+         for (PotionEffect effect : player2.getActivePotionEffects()) {
+            player2.removePotionEffect(effect.getType());
+         }
 
-        java.io.File[] regionFiles = regionFolder.listFiles((dir, name) -> name.endsWith(".mca"));
-        if (regionFiles == null || regionFiles.length == 0) {
-            plugin.logGame("No region files found to delete");
-            return;
-        }
+         this.plugin.logGame("    - Setting fire ticks to 0");
+         player2.setFireTicks(0);
+         this.plugin.logGame("    - Setting fall distance to 0");
+         player2.setFallDistance(0.0F);
+         this.plugin.logGame("    - Setting invulnerable to false");
+         player2.setInvulnerable(false);
+         this.plugin.logGame("    - Setting allow flight to false");
+         player2.setAllowFlight(false);
+         this.plugin.logGame("    - Setting flying to false");
+         player2.setFlying(false);
+         this.plugin.logGame("    - Current gamemode: " + player2.getGameMode());
+         if (player2.getGameMode() == GameMode.SPECTATOR || this.shouldManageGameMode(player2)) {
+            this.plugin.logGame("    - Changing gamemode to ADVENTURE");
+            player2.setGameMode(GameMode.ADVENTURE);
+         }
 
-        int deleted = 0;
-        for (java.io.File file : regionFiles) {
-            if (file.delete()) {
-                deleted++;
+         this.plugin.logGame("    - Sending player to lobby");
+         this.sendPlayerToLobby(player2);
+      }
+
+      int clearedRoundDropStacks = 0;
+
+      for (Player player3 : Bukkit.getOnlinePlayers()) {
+         clearedRoundDropStacks += this.clearRoundDropItems(player3);
+      }
+
+      this.plugin.logGame("Cleared " + clearedRoundDropStacks + " round-drop stacks from online inventories and ender chests.");
+      int n = this.clearLobbyDroppedItems();
+      this.plugin.logGame("Removed " + n + " dropped item entities from the lava lobby.");
+      if (world != null && completedArena != null) {
+         this.plugin.logGame("Removing non-player entities from the completed arena only...");
+         int removed = 0;
+
+         for (Entity entity : world.getEntities()) {
+            Location location = entity.getLocation();
+            if (!(entity instanceof Player) && completedArena.contains(location.getBlockX(), location.getBlockZ())) {
+               this.plugin.logGame("  - Removing entity: " + entity.getType());
+               entity.remove();
+               removed++;
             }
-        }
+         }
 
-        plugin.logGame("Deleted " + deleted + " region files from " + worldName);
-    }
+         this.plugin.logGame("Removed " + removed + " non-player entities");
+      }
 
-    private void wipeEnderChests() {
-        for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
-            player.getEnderChest().clear();
-        }
-    }
+      this.plugin.logGame("Clearing saved flight states");
+      this.savedFlightStates.clear();
+      this.plugin.logGame("=== FINAL LOBBY CLEANUP FINISHED ===");
+   }
 
-    private void cleanupCelebrationNpcs() {
-        if (plugin.settings().celebration().keepCelebrationNPC()) {
-            plugin.logGame("Keeping celebration NPCs until the next celebration replaces them.");
-            return;
-        }
-        plugin.logGame("Removing celebration NPCs...");
-        plugin.celebrationNpcs().removeActiveNpcs();
-    }
+   private int clearRoundDropItems(Player player) {
+      return this.clearMarkedItems(player.getInventory()) + this.clearMarkedItems(player.getEnderChest());
+   }
 
-    private void finalLobbyCleanup() {
-        plugin.logGame("=== FINAL LOBBY CLEANUP START ===");
-        World world = arenaService.mainWorld();
-        plugin.logGame("Main world: " + (world != null ? world.getName() : "null"));
+   private int clearEveryOnlinePlayerInventory() {
+      int cleared = 0;
 
-        List<Player> onlinePlayers = new ArrayList<>(Bukkit.getOnlinePlayers());
-        plugin.logGame("Total online players: " + onlinePlayers.size());
+      for (Player player : Bukkit.getOnlinePlayers()) {
+         cleared += this.clearNonDeliveryItems(player.getInventory());
+         cleared += this.clearNonDeliveryItems(player.getEnderChest());
+      }
 
-        for (Player player : onlinePlayers) {
-            plugin.logGame("  Cleaning up player: " + player.getName());
-            plugin.logGame("    - Clearing inventory");
-            player.getInventory().clear();
-            plugin.logGame("    - Removing potion effects (" + player.getActivePotionEffects().size() + " effects)");
-            for (PotionEffect effect : player.getActivePotionEffects()) {
-                player.removePotionEffect(effect.getType());
+      return cleared;
+   }
+
+   private int clearMarkedItems(Inventory inventory) {
+      ItemStack[] contents = inventory.getContents();
+      int cleared = 0;
+
+      for (int index = 0; index < contents.length; index++) {
+         ItemStack item = contents[index];
+         if (item != null && !item.getType().isAir() && this.isRoundDrop(item)) {
+            contents[index] = null;
+            cleared++;
+         }
+      }
+
+      inventory.setContents(contents);
+      return cleared;
+   }
+
+   private boolean isRoundDrop(ItemStack item) {
+      ItemMeta meta = item.getItemMeta();
+      return meta != null && meta.getPersistentDataContainer().has(ROUND_DROP_KEY, PersistentDataType.BYTE);
+   }
+
+   private int clearLobbyDroppedItems() {
+      Location lobby = this.arenaService.lobbyLocation();
+      if (lobby != null && lobby.getWorld() != null) {
+         int removed = 0;
+
+         for (Entity entity : lobby.getWorld().getEntities()) {
+            if (entity instanceof Item) {
+               entity.remove();
+               removed++;
             }
-            plugin.logGame("    - Setting fire ticks to 0");
-            player.setFireTicks(0);
-            plugin.logGame("    - Setting fall distance to 0");
-            player.setFallDistance(0.0F);
-            plugin.logGame("    - Setting invulnerable to false");
-            player.setInvulnerable(false);
-            plugin.logGame("    - Setting allow flight to false");
-            player.setAllowFlight(false);
-            plugin.logGame("    - Setting flying to false");
-            player.setFlying(false);
-            plugin.logGame("    - Current gamemode: " + player.getGameMode());
-            if (player.getGameMode() == GameMode.SPECTATOR || shouldManageGameMode(player)) {
-                plugin.logGame("    - Changing gamemode to ADVENTURE");
-                player.setGameMode(GameMode.ADVENTURE);
+         }
+
+         return removed;
+      } else {
+         return 0;
+      }
+   }
+
+   private int clearNonDeliveryItems(Inventory inventory) {
+      ItemStack[] contents = inventory.getContents();
+      int cleared = 0;
+
+      for (int index = 0; index < contents.length; index++) {
+         ItemStack item = contents[index];
+         if (item != null && !item.getType().isAir()) {
+            contents[index] = null;
+            cleared++;
+         }
+      }
+
+      inventory.setContents(contents);
+      return cleared;
+   }
+
+   private boolean isCosmiqDeliveryItem(ItemStack item) {
+      ItemMeta meta = item.getItemMeta();
+      return meta == null
+         ? false
+         : meta.getPersistentDataContainer()
+            .getKeys()
+            .stream()
+            .anyMatch(key -> "cosmiqpaper".equalsIgnoreCase(key.getNamespace()) && COSMIQ_DELIVERY_KEYS.contains(key.getKey()));
+   }
+
+   private void saveWorldState(World world) {
+      WorldBorder border = world.getWorldBorder();
+      if (this.savedBorderSize == null) {
+         this.savedBorderSize = border.getSize();
+         this.savedBorderCenter = border.getCenter();
+      }
+
+      if (this.savedDifficulty == null) {
+         this.savedDifficulty = world.getDifficulty();
+      }
+
+      if (this.savedPvp == null) {
+         this.savedPvp = world.getPVP();
+      }
+
+      if (this.savedImmediateRespawn == null) {
+         this.savedImmediateRespawn = (Boolean)world.getGameRuleValue(GameRule.DO_IMMEDIATE_RESPAWN);
+      }
+   }
+
+   private void setRoundPvp(World world, boolean enabled, String reason) {
+      this.roundPvpEnabled = enabled;
+      if (world != null) {
+         if (world.getPVP() != enabled) {
+            world.setPVP(enabled);
+         }
+
+         Difficulty difficulty = this.pvpDifficulty(enabled);
+         if (world.getDifficulty() != difficulty) {
+            world.setDifficulty(difficulty);
+         }
+      }
+
+      if (enabled) {
+         this.applyJuggernautGlow();
+      }
+
+      this.plugin.logGame("Round PVP " + (enabled ? "enabled" : "disabled") + ": reason=" + reason + ", difficulty=" + this.pvpDifficulty(enabled) + ".");
+   }
+
+   private Difficulty pvpDifficulty(boolean pvpOn) {
+      return pvpOn ? this.plugin.settings().round().surfaceDifficulty() : this.plugin.settings().round().countdownDifficulty();
+   }
+
+   private void restoreWorldState(World world) {
+      if (this.savedBorderSize != null && this.savedBorderCenter != null) {
+         WorldBorder border = world.getWorldBorder();
+         border.setCenter(this.savedBorderCenter);
+         border.setSize(this.savedBorderSize);
+         border.setDamageAmount(0.2);
+      }
+
+      if (this.savedDifficulty != null) {
+         world.setDifficulty(this.savedDifficulty);
+      }
+
+      if (this.savedPvp != null) {
+         world.setPVP(this.savedPvp);
+      }
+
+      if (this.savedImmediateRespawn != null) {
+         world.setGameRule(GameRule.DO_IMMEDIATE_RESPAWN, this.savedImmediateRespawn);
+      }
+
+      this.savedBorderSize = null;
+      this.savedBorderCenter = null;
+      this.savedDifficulty = null;
+      this.savedPvp = null;
+      this.savedImmediateRespawn = null;
+   }
+
+   private void prepareBorder(World world, ArenaCenter center, int diameter) {
+      WorldBorder border = world.getWorldBorder();
+      border.setCenter(center.x() + 0.5, center.z() + 0.5);
+      border.setSize(diameter);
+      border.setDamageAmount(this.plugin.settings().deathmatch().borderDamage() ? 0.2 : 0.0);
+   }
+
+   private void stopTasks() {
+      for (BukkitTask task : this.tasks) {
+         if (task != null && !task.isCancelled()) {
+            task.cancel();
+         }
+      }
+
+      this.tasks.clear();
+      this.startCountdownPending = false;
+      this.startCountdownActive = false;
+   }
+
+   private void scheduleSpeedVote(int delaySeconds) {
+      if (this.plugin.getConfig().getBoolean("speedVote.enabled", true)) {
+         BukkitTask task = Bukkit.getScheduler().runTaskLater(this.plugin, this::openSpeedVote, Math.max(1L, delaySeconds * 20L));
+         this.tasks.add(task);
+      }
+   }
+
+   private int speedVotePercent() {
+      return this.plugin.getConfig().getInt("speedVote.percent", 80);
+   }
+
+   private List<UUID> onlineVoters() {
+      return Bukkit.getOnlinePlayers().stream().<UUID>map(Player::getUniqueId).collect(Collectors.toList());
+   }
+
+   private void openSpeedVote() {
+      if (this.isLavaRising() && !this.speedVote.isOpen() && this.speedVote.speedups() < this.plugin.getConfig().getInt("speedVote.maxSpeedups", 3)) {
+         this.speedVote.open();
+         int needed = LavaSpeedVote.votesNeeded(Bukkit.getOnlinePlayers().size(), this.speedVotePercent());
+         net.kyori.adventure.text.Component message = net.kyori.adventure.text.Component.text("Speed up the lava? ", net.kyori.adventure.text.format.NamedTextColor.GOLD)
+            .append(
+               net.kyori.adventure.text.Component.text("[VOTE YES]", net.kyori.adventure.text.format.NamedTextColor.GREEN, net.kyori.adventure.text.format.TextDecoration.BOLD)
+                  .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/lava speedup"))
+                  .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(net.kyori.adventure.text.Component.text("Click to vote to speed up the lava")))
+            )
+            .append(
+               net.kyori.adventure.text.Component.text(
+                  " (" + this.speedVotePercent() + "% of players needed: " + needed + "). Or type /lava speedup", net.kyori.adventure.text.format.NamedTextColor.GRAY
+               )
+            );
+
+         for (Player player : Bukkit.getOnlinePlayers()) {
+            player.sendMessage(message);
+         }
+
+         // Re-check every second: players leaving can push the yes votes over the line.
+         BukkitTask watcher = new BukkitRunnable() {
+            public void run() {
+               if (!GameManager.this.speedVote.isOpen() || !GameManager.this.isLavaRising()) {
+                  this.cancel();
+               } else if (GameManager.this.speedVote.passes(GameManager.this.onlineVoters(), GameManager.this.speedVotePercent())) {
+                  this.cancel();
+                  GameManager.this.applySpeedUp();
+               }
             }
-            plugin.logGame("    - Sending player to lobby");
-            sendPlayerToLobby(player);
-        }
+         }.runTaskTimer(this.plugin, 20L, 20L);
+         this.tasks.add(watcher);
+         this.plugin.logGame("Lava speed vote opened: needed=" + needed + " of " + Bukkit.getOnlinePlayers().size() + ".");
+      }
+   }
 
-        if (world != null) {
-            plugin.logGame("Removing non-player entities from world...");
-            int removed = 0;
-            for (Entity entity : world.getEntities()) {
-                if (!(entity instanceof Player)) {
-                    plugin.logGame("  - Removing entity: " + entity.getType());
-                    entity.remove();
-                    removed++;
-                }
-            }
-            plugin.logGame("Removed " + removed + " non-player entities");
-        }
-        plugin.logGame("Clearing saved flight states");
-        savedFlightStates.clear();
-        plugin.logGame("=== FINAL LOBBY CLEANUP FINISHED ===");
-    }
+   /** /lava speedup: one yes vote from this player. */
+   public void voteSpeedUp(Player player) {
+      List<UUID> online = this.onlineVoters();
+      LavaSpeedVote.Result result = this.isLavaRising() ? this.speedVote.vote(player.getUniqueId(), online, this.speedVotePercent()) : LavaSpeedVote.Result.NOT_OPEN;
+      switch (result) {
+         case NOT_OPEN -> player.sendMessage(ChatColor.RED + "There is no lava speed vote open right now.");
+         case ALREADY_VOTED -> player.sendMessage(ChatColor.GRAY + "You already voted to speed up the lava.");
+         case COUNTED -> this.broadcast(
+            ChatColor.GOLD
+               + player.getName()
+               + " voted to speed up the lava "
+               + ChatColor.WHITE
+               + "("
+               + this.speedVote.yesCount(online)
+               + "/"
+               + LavaSpeedVote.votesNeeded(online.size(), this.speedVotePercent())
+               + ")"
+         );
+         case PASSED -> this.applySpeedUp();
+      }
+   }
 
-    private void saveWorldState(World world) {
-        WorldBorder border = world.getWorldBorder();
-        if (savedBorderSize == null) {
-            savedBorderSize = border.getSize();
-            savedBorderCenter = border.getCenter();
-        }
-        if (savedDifficulty == null) {
-            savedDifficulty = world.getDifficulty();
-        }
-        if (savedPvp == null) {
-            savedPvp = world.getPVP();
-        }
-        if (savedImmediateRespawn == null) {
-            savedImmediateRespawn = world.getGameRuleValue(GameRule.DO_IMMEDIATE_RESPAWN);
-        }
-    }
+   private void applySpeedUp() {
+      if (this.speedVote.isOpen()) {
+         double factor = Math.max(0.05, Math.min(1.0, this.plugin.getConfig().getDouble("speedVote.speedMultiplier", 0.5)));
+         this.speedVote.passed();
+         this.lavaSpeedMultiplier *= factor;
+         this.broadcast(ChatColor.RED + "" + ChatColor.BOLD + "The vote passed! " + ChatColor.GOLD + "The lava now rises " + Math.round(1.0 / this.lavaSpeedMultiplier * 10.0) / 10.0 + "x as fast.");
+         this.playSound(Sound.ENTITY_BLAZE_SHOOT, 1.0F, 0.6F);
+         this.plugin.logGame("Lava speed vote passed: multiplier=" + this.lavaSpeedMultiplier + ", speedups=" + this.speedVote.speedups() + ".");
+         this.scheduleSpeedVote(this.plugin.getConfig().getInt("speedVote.cooldownSeconds", 180));
+      }
+   }
 
-    private void setRoundPvp(World world, boolean enabled, String reason) {
-        roundPvpEnabled = enabled;
-        if (world != null) {
-            if (world.getPVP() != enabled) {
-                world.setPVP(enabled);
-            }
-            Difficulty difficulty = pvpDifficulty(enabled);
-            if (world.getDifficulty() != difficulty) {
-                world.setDifficulty(difficulty);
-            }
-        }
-        if (enabled) {
-            applyJuggernautGlow();
-        }
-        plugin.logGame("Round PVP " + (enabled ? "enabled" : "disabled") + ": reason=" + reason
-                + ", difficulty=" + pvpDifficulty(enabled) + ".");
-    }
+   private void cleanupRoundMemory() {
+      this.lavaSpeedMultiplier = 1.0;
+      this.speedVote.reset();
+      this.roundParticipants.clear();
+      this.activePlayers.clear();
+      this.eliminatedPlayers.clear();
+      this.killClaims.clear();
+      this.integrityQueue.clear();
+      this.integrityRepairCursor.clear();
+      this.roundPvpEnabled = false;
+      this.lastLavaPhase = LavaPhase.START_TO_Y0;
+      this.currentY = this.roundStartLavaY() - 1;
+      this.arenaCenter = null;
+      this.arenaBounds = null;
+      this.sandMayhemRound = false;
+      this.juggernaut = null;
+      this.juggernautKits = null;
+      this.playerTeams.clear();
+      this.teamChaosRoles.clear();
+      this.kills.clear();
+      this.wallActive = false;
+      this.activeMode = GameModeType.CLASSIC;
+      this.buildingBlock = this.plugin.settings().round().defaultBlock();
+   }
 
-    private Difficulty pvpDifficulty(boolean pvpOn) {
-        // PVP off -> peaceful (calm build phase), PVP on -> the combat difficulty.
-        return pvpOn
-                ? plugin.settings().round().surfaceDifficulty()
-                : plugin.settings().round().countdownDifficulty();
-    }
+   private ArenaBounds boundsFor(ArenaCenter center) {
+      int diameter = this.plugin.settings().round().arenaDiameter();
+      int minX = center.x() - diameter / 2;
+      int minZ = center.z() - diameter / 2;
+      return new ArenaBounds(minX, minZ, minX + diameter, minZ + diameter);
+   }
 
-    private void restoreWorldState(World world) {
-        if (savedBorderSize != null && savedBorderCenter != null) {
-            WorldBorder border = world.getWorldBorder();
-            border.setCenter(savedBorderCenter);
-            border.setSize(savedBorderSize);
-            border.setDamageAmount(0.2D);
-        }
-        if (savedDifficulty != null) {
-            world.setDifficulty(savedDifficulty);
-        }
-        if (savedPvp != null) {
-            world.setPVP(savedPvp);
-        }
-        if (savedImmediateRespawn != null) {
-            world.setGameRule(GameRule.DO_IMMEDIATE_RESPAWN, savedImmediateRespawn);
-        }
-        savedBorderSize = null;
-        savedBorderCenter = null;
-        savedDifficulty = null;
-        savedPvp = null;
-        savedImmediateRespawn = null;
-    }
-
-    private void prepareBorder(World world, ArenaCenter center, int diameter) {
-        WorldBorder border = world.getWorldBorder();
-        border.setCenter(center.x() + 0.5D, center.z() + 0.5D);
-        border.setSize(diameter);
-        border.setDamageAmount(plugin.settings().deathmatch().borderDamage() ? 0.2D : 0.0D);
-    }
-
-    private void stopTasks() {
-        for (BukkitTask task : tasks) {
-            if (task != null && !task.isCancelled()) {
-                task.cancel();
-            }
-        }
-        tasks.clear();
-    }
-
-    private void cleanupRoundMemory() {
-        roundParticipants.clear();
-        activePlayers.clear();
-        eliminatedPlayers.clear();
-        killClaims.clear();
-        integrityQueue.clear();
-        integrityRepairCursor.clear();
-        roundPvpEnabled = false;
-        lastLavaPhase = LavaPhase.START_TO_Y0;
-        currentY = plugin.settings().round().startLavaY() - 1;
-        arenaCenter = null;
-        arenaBounds = null;
-        sandMayhemRound = false;
-        juggernaut = null;
-        juggernautKits = null;
-        playerTeams.clear();
-        teamChaosRoles.clear();
-        kills.clear();
-        wallActive = false;
-        activeMode = GameModeType.CLASSIC;
-        buildingBlock = plugin.settings().round().defaultBlock();
-    }
-
-    private ArenaBounds boundsFor(ArenaCenter center) {
-        int diameter = plugin.settings().round().arenaDiameter();
-        int minX = center.x() - diameter / 2;
-        int minZ = center.z() - diameter / 2;
-        return new ArenaBounds(minX, minZ, minX + diameter, minZ + diameter);
-    }
-
-    private Queue<ChunkKey> arenaChunks() {
-        Queue<ChunkKey> chunks = new ArrayDeque<>();
-        if (arenaBounds == null) {
+   private Queue<ChunkKey> arenaChunks() {
+      ArrayDeque<ChunkKey> chunks = new ArrayDeque<>();
+      if (this.arenaBounds == null) {
+         return chunks;
+      } else {
+         World world = this.arenaService.mainWorld();
+         if (world == null) {
             return chunks;
-        }
-        World world = arenaService.mainWorld();
-        if (world == null) {
+         } else {
+            int minChunkX = this.arenaBounds.minX() >> 4;
+            int maxChunkX = this.arenaBounds.maxXExclusive() - 1 >> 4;
+            int minChunkZ = this.arenaBounds.minZ() >> 4;
+            int maxChunkZ = this.arenaBounds.maxZExclusive() - 1 >> 4;
+
+            for (int x = minChunkX; x <= maxChunkX; x++) {
+               for (int z = minChunkZ; z <= maxChunkZ; z++) {
+                  chunks.add(new ChunkKey(world.getName(), x, z));
+               }
+            }
+
             return chunks;
-        }
-        int minChunkX = arenaBounds.minX() >> 4;
-        int maxChunkX = (arenaBounds.maxXExclusive() - 1) >> 4;
-        int minChunkZ = arenaBounds.minZ() >> 4;
-        int maxChunkZ = (arenaBounds.maxZExclusive() - 1) >> 4;
-        for (int x = minChunkX; x <= maxChunkX; x++) {
-            for (int z = minChunkZ; z <= maxChunkZ; z++) {
-                chunks.add(new ChunkKey(world.getName(), x, z));
-            }
-        }
-        return chunks;
-    }
+         }
+      }
+   }
 
-    private boolean isLavaFillTarget(Material material) {
-        return material == Material.AIR
-                || material == Material.CAVE_AIR
-                || material == Material.VOID_AIR
-                || material == Material.WATER
-                || material == Material.SEAGRASS
-                || material == Material.TALL_SEAGRASS
-                || material == Material.KELP
-                || material == Material.KELP_PLANT
-                || material == Material.SNOW
-                || material == Material.VINE
-                || material == Material.GLOW_LICHEN
-                || isSoftReplaceable(material)
-                || isTreeMaterial(material)
-                || isDoorOrTrapdoor(material);
-    }
+   private boolean isLavaFillTarget(Material material) {
+      return material == Material.AIR
+         || material == Material.CAVE_AIR
+         || material == Material.VOID_AIR
+         || material == Material.WATER
+         || material == Material.SEAGRASS
+         || material == Material.TALL_SEAGRASS
+         || material == Material.KELP
+         || material == Material.KELP_PLANT
+         || material == Material.SNOW
+         || material == Material.VINE
+         || material == Material.GLOW_LICHEN
+         || this.isSoftReplaceable(material)
+         || this.isTreeMaterial(material)
+         || this.isDoorOrTrapdoor(material);
+   }
 
-    private boolean isSoftReplaceable(Material material) {
-        return material.isAir()
-                || (!material.isSolid()
-                && material != Material.LAVA
-                && material != Material.BEDROCK
-                && material != Material.BARRIER);
-    }
+   private boolean isSoftReplaceable(Material material) {
+      return material.isAir() || !material.isSolid() && material != Material.LAVA && material != Material.BEDROCK && material != Material.BARRIER;
+   }
 
-    private boolean isTreeMaterial(Material material) {
-        String name = material.name();
-        return name.endsWith("_LEAVES")
-                || name.endsWith("_LOG")
-                || name.endsWith("_WOOD")
-                || name.endsWith("_STEM")
-                || name.endsWith("_HYPHAE")
-                || name.equals("MANGROVE_ROOTS");
-    }
+   private boolean isTreeMaterial(Material material) {
+      String name = material.name();
+      return name.endsWith("_LEAVES")
+         || name.endsWith("_LOG")
+         || name.endsWith("_WOOD")
+         || name.endsWith("_STEM")
+         || name.endsWith("_HYPHAE")
+         || name.equals("MANGROVE_ROOTS");
+   }
 
-    private boolean isDoorOrTrapdoor(Material material) {
-        String name = material.name();
-        return name.endsWith("_DOOR") || name.endsWith("_TRAPDOOR");
-    }
+   private boolean isDoorOrTrapdoor(Material material) {
+      String name = material.name();
+      return name.endsWith("_DOOR") || name.endsWith("_TRAPDOOR");
+   }
 
-    private void setCoveredBlockToLava(Block block) {
-        Material material = block.getType();
-        if (isDoorOrTrapdoor(material)) {
-            clearDoorHalf(block.getRelative(BlockFace.UP), material);
-            clearDoorHalf(block.getRelative(BlockFace.DOWN), material);
-        }
-        block.setType(Material.LAVA, false);
-    }
+   private void setCoveredBlockToLava(Block block) {
+      Material material = block.getType();
+      if (this.isDoorOrTrapdoor(material)) {
+         this.clearDoorHalf(block.getRelative(BlockFace.UP), material);
+         this.clearDoorHalf(block.getRelative(BlockFace.DOWN), material);
+      }
 
-    private void clearDoorHalf(Block block, Material material) {
-        if (block.getType() == material) {
-            block.setType(Material.AIR, false);
-        }
-    }
+      block.setType(Material.LAVA, false);
+   }
 
-    private void clearDroppedItems() {
-        World world = arenaService.mainWorld();
-        if (world == null) {
-            return;
-        }
-        int removed = 0;
-        for (Item item : world.getEntitiesByClass(Item.class)) {
-            item.remove();
-            removed++;
-        }
-        plugin.logGame("Dropped items cleared: " + removed + ".");
-    }
+   private void clearDoorHalf(Block block, Material material) {
+      if (block.getType() == material) {
+         block.setType(Material.AIR, false);
+      }
+   }
 
-    private void showAllPlayers() {
-        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
-        for (Player viewer : players) {
-            for (Player target : players) {
-                viewer.showPlayer(plugin, target);
-            }
-        }
-    }
+   private void showAllPlayers() {
+      ArrayList<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
 
-    private void broadcast(String message) {
-        Bukkit.broadcastMessage(message);
-    }
+      for (Player viewer : players) {
+         for (Player target : players) {
+            viewer.showPlayer(this.plugin, target);
+         }
+      }
+   }
 
-    private void playSound(Sound sound, float volume, float pitch) {
-        if (!plugin.settings().round().sounds()) {
-            return;
-        }
-        for (Player player : Bukkit.getOnlinePlayers()) {
+   private void broadcast(String message) {
+      Bukkit.broadcastMessage(message);
+   }
+
+   private void playSound(Sound sound, float volume, float pitch) {
+      if (this.plugin.settings().round().sounds()) {
+         for (Player player : Bukkit.getOnlinePlayers()) {
             player.playSound(player.getLocation(), sound, volume, pitch);
-        }
-    }
+         }
+      }
+   }
 
-    private String formatSeconds(double seconds) {
-        if (Math.abs(seconds - Math.rint(seconds)) < 0.0001D) {
-            return Integer.toString((int) Math.rint(seconds));
-        }
-        return String.format(Locale.ROOT, "%.2f", seconds);
-    }
+   private String formatSeconds(double seconds) {
+      return Math.abs(seconds - Math.rint(seconds)) < 1.0E-4 ? Integer.toString((int)Math.rint(seconds)) : String.format(Locale.ROOT, "%.2f", seconds);
+   }
 
-    private String capitalizeWords(String enumName) {
-        StringBuilder sb = new StringBuilder();
-        for (String part : enumName.toLowerCase(Locale.ROOT).split("_")) {
-            if (part.isEmpty()) {
-                continue;
-            }
+   private String capitalizeWords(String enumName) {
+      StringBuilder sb = new StringBuilder();
+
+      for (String part : enumName.toLowerCase(Locale.ROOT).split("_")) {
+         if (!part.isEmpty()) {
             if (sb.length() > 0) {
-                sb.append(' ');
+               sb.append(' ');
             }
+
             sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
-        }
-        return sb.toString();
-    }
+         }
+      }
 
-    private String formatLocation(Location location) {
-        return location.getWorld().getName() + " "
-                + String.format(Locale.ROOT, "%.1f,%.1f,%.1f",
-                location.getX(), location.getY(), location.getZ());
-    }
+      return sb.toString();
+   }
 
-    private record KillClaim(UUID attackerUuid, String attackerName, long hitAtMillis, long expiresAtMillis) {
-    }
+   private String formatLocation(Location location) {
+      return location.getWorld().getName() + " " + String.format(Locale.ROOT, "%.1f,%.1f,%.1f", location.getX(), location.getY(), location.getZ());
+   }
 
-    public enum KillCreditType {
-        DIRECT,
-        CLAIMED
-    }
+   private record KillClaim(UUID attackerUuid, String attackerName, long hitAtMillis, long expiresAtMillis) {
+   }
 
-    public record KillCredit(UUID killerUuid, String killerName, KillCreditType type, long claimAgeMillis) {
-        public Player onlineKiller() {
-            return Bukkit.getPlayer(killerUuid);
-        }
-    }
+   public record KillCredit(UUID killerUuid, String killerName, GameManager.KillCreditType type, long claimAgeMillis) {
+      public Player onlineKiller() {
+         return Bukkit.getPlayer(this.killerUuid);
+      }
+   }
+
+   public static enum KillCreditType {
+      DIRECT,
+      CLAIMED;
+   }
 }

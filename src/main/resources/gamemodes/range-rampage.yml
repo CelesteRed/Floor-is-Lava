@@ -3,19 +3,11 @@ enabled: true
 displayName: "Range Rampage"
 color: BLUE
 icon: BOW
+# Lava starts at this Y in this gamemode (overrides round.startLavaY in config.yml).
+startLavaY: 0
 description:
   - "Start with a punch bow and earn"
   - "arrows for every kill you get!"
-
-deathMessages:
-  - "{killer} lined up {victim} from range."
-  - "{victim} got picked off by {killer}."
-  - "{killer} made {victim} regret peeking."
-
-# Leaderboard stat counting for this gamemode.
-countWin: true
-countKill: true
-countRound: true
 
 buildingBlock: DIRT
 giveBuildingBlocks: true
@@ -31,5 +23,17 @@ attributes: {}
 # Starting kit and kill rewards.
 startBow: true
 bowPunchLevel: 1
-startArrows: 8
+startArrows: 1
 arrowsPerKill: 2
+
+
+deathMessages:
+  - "{killer} lined up {victim} from range."
+  - "{victim} got picked off by {killer}."
+  - "{killer} made {victim} regret peeking."
+
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true

@@ -3,19 +3,11 @@ enabled: true
 displayName: "Tiny"
 color: LIGHT_PURPLE
 icon: RABBIT_FOOT
+# Lava starts at this Y in this gamemode (overrides round.startLavaY in config.yml).
+startLavaY: 32
 description:
-  - "Everyone shrinks down tiny!"
-  - "Small targets, big chaos."
-
-deathMessages:
-  - "{killer} made tiny work of {victim}."
-  - "{victim} was too small to dodge {killer}."
-  - "{killer} stepped over {victim}."
-
-# Leaderboard stat counting for this gamemode.
-countWin: true
-countKill: true
-countRound: true
+  - "Honey I shrunk the kids!"
+  - "Small targets, bigger chaos."
 
 buildingBlock: DIRT
 giveBuildingBlocks: true
@@ -30,5 +22,17 @@ scale: 0.5
 #   armor(0) knockback_resistance(0) scale(1.0) jump_strength(0.42) gravity(0.08)
 #   safe_fall_distance(3.0) fall_damage_multiplier(1.0) step_height(0.6) max_absorption(0)
 attributes:
-  jump_strength: 0.84       # double the default 0.42 = jump twice as high
+  jump_strength: 0.42       # double the default 0.42 = jump twice as high
   safe_fall_distance: 9.0   # triple the default 3 = take fall damage 3x higher
+
+
+deathMessages:
+  - "{killer} made tiny work of {victim}."
+  - "{victim} was too small to dodge {killer}."
+  - "{killer} stepped over {victim}."
+
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true

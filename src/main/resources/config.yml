@@ -1,4 +1,4 @@
-configVersion: 12
+configVersion: 18
 
 logging:
   console: true
@@ -29,10 +29,13 @@ lobby:
 
 start:
   minPlayers: 2
+  # Event mode: while an admin (op or lavarising.admin) is online, the lobby never auto-starts and
+  # only admins can start rounds. Toggle in-game with /lava event <on|off>.
+  eventMode: false
   publicStartWhenNoAdminOnline: true
-  countdownSeconds: 5
-  # When true, /lava start opens a gamemode vote; voteSeconds is how long it stays open.
-  gamemodeVote: true
+  countdownSeconds: 30
+  # Gamemode voting is disabled; every normal start uses Classic.
+  gamemodeVote: false
   voteSeconds: 10
   # Show player count in action bar while waiting for round to start
   showPlayerCountActionBar: true
@@ -70,6 +73,8 @@ round:
     y100: "{red}{bold}Y=100 {gray}Lava is climbing into the sky.{rate}"
     deathmatch: "{dark_red}{bold}DEATHMATCH {red}The border is closing in!"
   sounds: true
+  # Legacy setting retained for compatibility. Death drops remain available during
+  # the round and are cleared when it ends, along with dropped items in the lobby.
   clearItemsOnLavaRise: false
   # Show a big on-screen title when each phase is reached (Y=0, Y=60, Y=100, BORDER CLOSING).
   phaseTitles: true
@@ -150,3 +155,18 @@ buildLimits:
   lockY: 160
   unlockWhenLavaY: 60
   warningY: 159
+
+# After each round, delete every Simple Voice Chat group that has no admin (op or lavarising.admin) in it.
+voiceGroups:
+  clearAfterRound: true
+
+# In-round vote to speed up the lava: opens afterSeconds into a round; passes when percent % of
+# online players vote (/lava speedup or the clickable message). Each pass multiplies the seconds per
+# lava layer by speedMultiplier (0.5 = twice as fast); another vote opens cooldownSeconds later.
+speedVote:
+  enabled: true
+  afterSeconds: 180
+  percent: 80
+  speedMultiplier: 0.5
+  cooldownSeconds: 180
+  maxSpeedups: 3

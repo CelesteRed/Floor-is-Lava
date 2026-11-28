@@ -7,18 +7,11 @@ description:
   - "Get random items just like in"
   - "Lucky Pillars and fight in chaos!"
 
-deathMessages:
-  - "{killer} turned lucky loot into {victim}'s bad day."
-  - "{victim} ran out of luck against {killer}."
-  - "{killer} high-rolled {victim}."
+# Lava starts at this Y in this gamemode (overrides round.startLavaY in config.yml).
+startLavaY: 0
 
-# Leaderboard stat counting for this gamemode.
-countWin: true
-countKill: true
-countRound: true
-
-buildingBlock: DIRT
-giveBuildingBlocks: true
+buildingBlock: STONE
+giveBuildingBlocks: false
 # Break blocks by hand like Silk Touch (keep the exact block). false = vanilla drops.
 silkTouchHands: false
 
@@ -29,8 +22,133 @@ silkTouchHands: false
 attributes: {}
 
 # How often (seconds) every alive player is handed random loot, and how many items each time.
-luckyIntervalSeconds: 1
+luckyIntervalSeconds: 5
 luckyItemsPerDrop: 1
+
+# Building blocks. Every drop is a single item.
+# buildableChance: when the "*" (every block) tier comes up, % of the time it is a solid, non-falling block
+#   you can build with instead of junk.
+# sameBlockChance: after a building block, each next drop has this % to be the same block again (so it
+#   stacks); the first miss ends the streak and that drop is always something different.
+# Until the lava reaches earlyUntilLavaY, the block tier only comes up earlyBlockPercent % as often as normal.
+buildBlocks:
+  buildableChance: 85
+  sameBlockChance: 20
+  earlyUntilLavaY: 60
+  earlyBlockPercent: 5
+
+# Tiers (keys under "rarities") that can't drop at all until the lava reaches untilLavaY.
+tierLock:
+  untilLavaY: 60
+  tiers:
+    - ultra-rare
+
+# Pity: once a player has had afterDrops items in a row without a resetTier item, every further drop
+# adds stepPercent percentage points to those tiers' chances (common shrinks to make room), until they
+# get a resetTier item, which resets it. Only drops after the tierLock lifts count.
+pity:
+  afterDrops: 32
+  resetTier: ultra-rare
+  stepPercent:
+    ultra-rare: 2
+    legendary: 1
+    rare: 1
+
+# Hidden caps: the most of an item one player can hold. A drop that would go over is re-rolled into something
+# else; Swap Snowballs are topped up to the cap instead (holding 1 -> you get 2). Players aren't told about caps.
+itemCaps:
+  TOTEM_OF_UNDYING: 1
+  MACE: 1
+  ELYTRA: 1
+  SWAP_SNOWBALL: 3
+  FIRE_CHARGE: 8
+  WATER_BUCKET: 1
+
+# MATCHED_ARMOR: ladder leather < gold < chainmail < iron. Weights for: the player's own level (or the closest one
+# below it), one level below, and one level up (the rare upgrade). Leather and chainmail stop until the lava reaches
+# leatherChainmailUntilLavaY. Players with no armor get the lowest available level.
+armorMatch:
+  sameWeight: 45
+  belowWeight: 45
+  upgradeWeight: 10
+  leatherChainmailUntilLavaY: 60
+
+# Per-item rules for handed loot. durability: uses left; durabilityPercent: % of normal durability left.
+# bonusItem is handed with it bonusChance % of the time (bonusAmount of them).
+itemRules:
+  BOW:
+    durability: 1
+    bonusItem: ARROW
+    bonusChance: 80
+    bonusAmount: 1
+  ELYTRA:
+    durabilityPercent: 10
+    bonusItem: FIREWORK_ROCKET
+    bonusChance: 100
+    bonusAmount: 1
+
+# Spawn eggs: right-click a block to spawn there, right-click the air to launch the egg; the mob appears where
+# it lands. Mobs are named after the player who summoned them and never target that player.
+# timedMobs: seconds before that mob vanishes (the countdown shows in its name). Unlisted mobs stay until the round ends.
+spawnEggs:
+  launchSpeed: 1.5
+  nameFormat: "&6{player}'s {mob}"
+  timerFormat: " &7({seconds}s)"
+  blocked:
+    - ENDER_DRAGON
+    - WITHER
+    - WARDEN
+  timedMobs:
+    PIGLIN_BRUTE: 30
+    WITHER_SKELETON: 30
+    HOGLIN: 30
+    ZOGLIN: 30
+    BLAZE: 30
+    GHAST: 30
+    CREEPER: 30
+    PHANTOM: 30
+    SHULKER: 30
+    ENDERMAN: 30
+
+# Fireball item (handed as FIRE_CHARGE): right-click launches it where you look.
+fireball:
+  speed: 1.5
+  yield: 2.0
+  incendiary: false
+  # Hypixel-style launching: the explosion throws round players within `radius` away and upward (100% strength at the
+  # centre, 50% at the edge), e.g. throw one at your feet to fireball-jump. Before PVP only the thrower is launched
+  # unless launchOthersBeforePvp. The thrower takes selfDamageMultiplier of their own fireball's damage.
+  launch:
+    enabled: true
+    radius: 4.0
+    horizontal: 1.3
+    vertical: 1.2
+    selfDamageMultiplier: 0.25
+    launchOthersBeforePvp: false
+
+# Swap Snowballs (loot entry SWAP_SNOWBALL): a drop is `amount` glowing snowballs. Hitting a player who is still in
+# the round swaps your positions. requirePvp: only once PVP is on (lava Y=60).
+swapSnowball:
+  amount: 3
+  requirePvp: true
+
+# Thrown ender pearls carry the thrower along for the ride.
+enderPearl:
+  ride: true
+  # Riders can't get off (sneak) until the pearl lands.
+  lockRider: true
+
+# Enchanted golden apples: absorption / resistance / fire resistance last at most this long.
+enchantedApple:
+  maxEffectSeconds: 60
+
+# Totem of undying: after it saves you, you are put this many blocks above the lava on a block
+# (platformBlock, or buildingBlock when empty). Underground, you go to the first open space above that.
+totem:
+  blocksAboveLava: 10
+  platformBlock: ""
+  # Take away the Fire Resistance a totem normally gives (the lift above the lava replaces it).
+  removeFireResistance: true
 
 # Blocks excluded from the "*" (every block) pool so they can't break the game.
 # Clear this list if you truly want EVERY block in the common pool.
@@ -44,6 +162,7 @@ excludeBlocks:
   - JIGSAW
   - SPAWNER
   - LIGHT
+  - ENDER_CHEST
 
 # Rarity tiers. Each drop first rolls a rarity by its weight, then a random item from
 # that tier. Every handed item is renamed and lore-tagged in its rarity colour.
@@ -60,7 +179,7 @@ rarities:
     label: "Rare"
     color: AQUA
     weight: 22
-    # Weapons and armour below diamond tier.
+    # Weapons, tools and gadgets below diamond tier (armor has its own, rarer tiers below).
     items:
       - WOODEN_SWORD
       - STONE_SWORD
@@ -73,34 +192,23 @@ rarities:
       - BOW
       - CROSSBOW
       - SHIELD
-      - LEATHER_HELMET
-      - LEATHER_CHESTPLATE
-      - LEATHER_LEGGINGS
-      - LEATHER_BOOTS
-      - CHAINMAIL_HELMET
-      - CHAINMAIL_CHESTPLATE
-      - CHAINMAIL_LEGGINGS
-      - CHAINMAIL_BOOTS
-      - IRON_HELMET
-      - IRON_CHESTPLATE
-      - IRON_LEGGINGS
-      - IRON_BOOTS
-      - GOLDEN_HELMET
-      - GOLDEN_CHESTPLATE
-      - GOLDEN_LEGGINGS
-      - GOLDEN_BOOTS
+      - FIRE_CHARGE
+      - ENDER_PEARL
+      - SWAP_SNOWBALL
+  # Armor matched to the player: the same level as the best armor they have, one level below, or (rarely, see
+  # armorMatch) one level up. Shown as Rare. Diamond armor is ULTRA only.
+  armor:
+    label: "Rare"
+    color: AQUA
+    weight: 5
+    items:
+      - MATCHED_ARMOR
   legendary:
-    label: "Legendary"
+    label: "LEGENDARY"
     color: GOLD
     weight: 3
     items:
-      - ELYTRA
-      - ENCHANTED_GOLDEN_APPLE
-      - TOTEM_OF_UNDYING
-      - DIAMOND_HELMET
-      - DIAMOND_CHESTPLATE
-      - DIAMOND_LEGGINGS
-      - DIAMOND_BOOTS
+      - ARROW
       # Spawn eggs - harmless mobs
       - CREEPER_SPAWN_EGG
       - ZOMBIE_SPAWN_EGG
@@ -119,13 +227,35 @@ rarities:
       - GHAST_SPAWN_EGG
       - GOAT_SPAWN_EGG
       - SHULKER_SPAWN_EGG
+      - WATER_BUCKET
+      - splash:LEVITATION:8
       - splash:HARMING
       - splash:POISON
       - splash:WEAKNESS
       - splash:SLOWNESS
   ultra-rare:
-    label: "Ultra Rare"
+    label: "ULTRA"
     color: LIGHT_PURPLE
     weight: 1
     items:
-      - ARROW
+      - ELYTRA
+      - MACE
+      - ENCHANTED_GOLDEN_APPLE
+      - TOTEM_OF_UNDYING
+      - DIAMOND_HELMET
+      - DIAMOND_CHESTPLATE
+      - DIAMOND_LEGGINGS
+      - DIAMOND_BOOTS
+
+
+
+deathMessages:
+  - "{killer} turned lucky loot into {victim}'s bad day."
+  - "{victim} ran out of luck against {killer}."
+  - "{killer} high-rolled {victim}."
+
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true

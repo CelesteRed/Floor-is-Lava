@@ -4,18 +4,8 @@ displayName: "Team Chaos - TDM"
 color: GOLD
 icon: TNT
 description:
-  - "Red vs Blue team deathmatch!"
-  - "The wall drops when lava hits Y100."
-
-deathMessages:
-  - "{killer} dropped {victim} for the team."
-  - "{victim} got caught in {killer}'s team chaos."
-  - "{killer} won the trade against {victim}."
-
-# Leaderboard stat counting for this gamemode.
-countWin: true
-countKill: true
-countRound: true
+  - "Red vs Blue but with LAVA!"
+  - "Watch the original on YOUTUBE!"
 
 buildingBlock: DIRT
 giveBuildingBlocks: false
@@ -34,4 +24,17 @@ teamChaos:
   protectionLevel: 1     # Protection enchant level on the leather armour
   wallBaseY: -64         # obsidian wall starts at this Y (world bottom)
   wallTopY: 180          # obsidian wall reaches this Y
-  wallRemoveLavaY: 100   # wall disappears once the lava reaches this Y
+  wallRemoveLavaY: 80   # wall disappears once the lava reaches this Y
+  wallWarningSeconds: 10 # countdown (chat, title, sound) before the wall falls; 0 = no warning
+
+
+deathMessages:
+  - "{killer} dropped {victim} for the team."
+  - "{victim} got caught in {killer}'s team chaos."
+  - "{killer} won the trade against {victim}."
+
+
+# Leaderboard stat counting for this gamemode.
+countWin: true
+countKill: true
+countRound: true

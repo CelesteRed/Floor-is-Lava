@@ -1,6 +1,18 @@
-# LavaRising 2.8.0
+# LavaRising 2.9.0
 
-A Paper `26.1.2` lava rising minigame plugin with lobby flow, fresh arena search, gamemode voting, DecentHolograms leaderboards, FancyNpcs celebration NPCs, and configurable round pacing.
+A Paper lava rising minigame plugin with lobby flow, fresh arena search, gamemode voting, DecentHolograms leaderboards, FancyNpcs celebration NPCs, and configurable round pacing. Built against the Paper `26.2` API and running on Paper `26.3`.
+
+## What's New in 2.9.0
+
+- **Start rules:** rounds need 2 players. Admins can force-start with fewer; a solo round ends when the lava reaches the top or the player dies (no leaderboard win).
+- **Event mode** (`/lava event on|off`): while an admin is online, only admins can start rounds.
+- **New vote menu:** a large chest with gamemodes spaced apart, vote bars and the leading mode highlighted. Admins edit it in-game with `/lava gui`.
+- **Lava speed vote:** 3 minutes into a round, players can vote (`/lava speedup` or the clickable message). At 80% yes, the lava rises twice as fast.
+- **Per-gamemode lava start:** `startLavaY` in a gamemode file. Lucky Lava Rush and Range Rampage start at Y=0, Tiny at Y=32.
+- **Spectating:** players who die, and players who join mid-round, spectate the arena until the round ends.
+- **Team Chaos:** a 10-second countdown before the wall falls.
+- **Voice chat:** with Simple Voice Chat installed, groups without an admin in them are deleted after each round.
+- **Lucky Lava Rush overhaul:** see [Lucky Lava Rush](#lucky-lava-rush).
 
 ## Dependencies
 
@@ -8,16 +20,17 @@ Install these server plugins before starting LavaRising:
 
 | Dependency | Required | Used for | Link |
 | --- | --- | --- | --- |
-| Paper `26.1.2` | Yes | Server runtime | [Paper downloads](https://papermc.io/downloads/paper) |
+| Paper `26.2+` (tested on `26.3`) | Yes | Server runtime | [Paper downloads](https://papermc.io/downloads/paper) |
 | DecentHolograms `2.10.0+` | Yes | Wins, kills, and rounds leaderboards | [SpigotMC](https://www.spigotmc.org/resources/decentholograms-1-8-26-1-2-papi-support-no-dependencies.96927/) / [Modrinth](https://modrinth.com/project/w02MKsTg) / [Wiki](https://wiki.decentholograms.eu/) |
 | FancyNpcs `2.10.0+` | Yes | Winner and top-killer celebration NPCs | [Modrinth](https://modrinth.com/project/EeyAn23L) |
+| Simple Voice Chat `2.6+` | Optional | Clearing voice chat groups after each round | [Modrinth](https://modrinth.com/plugin/simple-voice-chat) |
 | Geyser + Floodgate | Optional | Bedrock-player detection for the low-gravity fallback | [GeyserMC downloads](https://geysermc.org/download/) / [Floodgate setup](https://geysermc.org/wiki/floodgate/setup/) |
 
 Floodgate is optional, but if you want Bedrock low-gravity detection, Floodgate must be available to the backend server running LavaRising.
 
 ## Installation
 
-1. Put `LavaRising-2.8.0-paper26.1.2.jar` in your server `plugins` folder.
+1. Build the plugin (see [Building](#building)) and put `LavaRising-2.9.0.jar` in your server `plugins` folder.
 2. Put DecentHolograms and FancyNpcs in the same `plugins` folder.
 3. Start the server once so LavaRising creates its config files.
 4. Build your lobby in the generated lobby dimension.
@@ -40,17 +53,14 @@ Admins are players who are OP or have `lavarising.admin`.
 /start
 /start <gamemode>
 /lava start
+/lava speedup
 ```
+
+`/lava speedup` votes to speed up the lava once the vote has opened (3 minutes into a round).
 
 `/start` is a shortcut for `/lava start`. If gamemode voting is enabled, `/lava start` opens the vote menu. Admins can use `/lava start <gamemode>` to force a mode.
 
-When no admin is online, the lobby action bar shows:
-
-```text
-Players: #/# | do '/start'!
-```
-
-When an admin is online, the lobby player-count action bar is hidden for stream mode.
+The lobby action bar shows the player count, for example `Players: 1/2`. Once enough players are in, it adds `Starting...` and a gamemode vote opens on its own. With event mode on and an admin online, it shows `Event: waiting for an admin to start` instead.
 
 ## Admin Commands
 
@@ -65,6 +75,10 @@ When an admin is online, the lobby player-count action bar is hidden for stream 
 /lava setcelebration
 /lava hideNPC
 /lava reload
+/lava event [on|off]
+/lava gui [edit|preview|title <text>|reset]
+/admin start [gamemode]
+/lava start force [gamemode]
 ```
 
 | Command | What it does |
@@ -79,6 +93,10 @@ When an admin is online, the lobby player-count action bar is hidden for stream 
 | `/lava setcelebration` | Saves your current location and facing direction as the post-round celebration spawn. |
 | `/lava hideNPC` | Hides current LavaRising celebration NPCs, even when `keepCelebrationNPC` is true. |
 | `/lava reload` | Reloads config, gamemode files, and celebration NPC placements. |
+| `/admin start [gamemode]` / `/lava start force [gamemode]` | Starts a round even with fewer players than `start.minPlayers` (down to 1). |
+| `/lava event [on\|off]` | Event mode: while an admin is online, only admins can start rounds. |
+| `/lava gui` | Opens the vote menu editor: move/swap modes, enable/disable them, set icons, change the background, preview, save. |
+| `/lava gui title <text>` | Sets the vote menu title (`&` colour codes). `/lava gui reset` restores the default layout. |
 
 ## Config Commands
 
@@ -100,6 +118,7 @@ Useful config paths:
 
 ```text
 start.minPlayers
+start.eventMode
 start.countdownSeconds
 start.gamemodeVote
 start.voteSeconds
@@ -127,6 +146,14 @@ celebration.y
 celebration.z
 celebration.yaw
 celebration.pitch
+speedVote.enabled
+speedVote.afterSeconds
+speedVote.percent
+speedVote.speedMultiplier
+speedVote.cooldownSeconds
+speedVote.maxSpeedups
+voiceGroups.clearAfterRound
+spectators.enabled
 ```
 
 ## Leaderboards
@@ -207,11 +234,37 @@ countRound: true
 
 Set any of those to `false` in a gamemode file to keep that stat from being recorded for rounds played in that mode.
 
+Each gamemode can start the lava at its own height (defaults to `round.startLavaY`):
+
+```yaml
+startLavaY: 0
+```
+
 No-block rounds announce:
 
 ```text
 NO BLOCKS ARE GIVEN THIS ROUND, GATHER YOUR OWN!
 ```
+
+## Lucky Lava Rush
+
+Random loot is handed out every `luckyIntervalSeconds`, one item at a time, from rarity tiers in `gamemodes/lucky-lava-rush.yml`.
+
+- **Early game** (until the lava reaches `tierLock.untilLavaY`, default Y=60): building blocks are rare and ULTRA items can't drop.
+- **Building blocks:** after a block, each drop has `buildBlocks.sameBlockChance` % to be the same block again, so it stacks.
+- **Pity:** after `pity.afterDrops` drops without an ULTRA, better tiers get more likely every drop until an ULTRA drops.
+- **Hidden caps** (`itemCaps`): totem, mace, elytra and water bucket 1 each, fire charges 8. Swap Snowballs are topped up to 3. A capped drop is re-rolled into something else.
+- **Armor** (`MATCHED_ARMOR`, `armorMatch`): the same level as the player's best armor or one below, with a rare one-level upgrade. The ladder is leather < gold < chainmail < iron. Leather and chainmail only drop in the early game; diamond armor is ULTRA.
+- **Special items:**
+  - Fireballs launch where you look and throw nearby players (Hypixel-style fireball jumps).
+  - Ender pearls carry the thrower, who can't get off until the pearl lands.
+  - Swap Snowballs swap places with the player you hit (after PVP turns on).
+  - Spawn eggs spawn a mob named after its owner, or fly as a thrown egg and spawn where it lands. Dangerous mobs vanish after 30 seconds, and summoned mobs never attack their owner.
+  - Enchanted golden apples give 1 minute of protection effects.
+  - Totems put you on a block 10 above the lava at a random spot inside the border, without fire resistance.
+  - Splash potions include Levitation; bows come with 1 durability and usually an arrow; elytras have 10% durability and a rocket.
+- **Loot entries:** besides material names and `"*"` (every block), items can be `splash:<PotionType or effect>[:seconds]`, `SWAP_SNOWBALL` and `MATCHED_ARMOR`.
+- **Per-tier window:** a tier with `availableUntilLavaY` stops dropping once the lava reaches that Y.
 
 ## Round Flow
 
@@ -271,3 +324,16 @@ When Floodgate is present, LavaRising detects Bedrock players and applies potion
 - The lobby is a dedicated empty dimension by default. Build your own lobby and run `/lava setlobby`.
 - Dropped-item clearing on lava rise is disabled by default.
 - Fast lava speeds use the performance settings in `config.yml` so bypass speeds are not capped by normal lava batching.
+- The vote menu layout is stored in `vote-gui.yml`.
+
+## Building
+
+```text
+mvn package
+```
+
+The jar is written to `target/`. The tests in `src/test/java` are plain `main()` programs using Mockito (no JUnit). To run one after building:
+
+```text
+java -javaagent:mockito-core-5.25.0.jar -cp target/classes:target/test-classes:<paper-api and dependency jars> com.lavarising.v2.LavaLootRulesTest
+```

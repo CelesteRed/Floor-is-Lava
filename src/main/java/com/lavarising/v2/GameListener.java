@@ -1,8 +1,9 @@
 package com.lavarising.v2;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -10,9 +11,11 @@ import org.bukkit.Chunk;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -31,357 +34,413 @@ import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
-import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.metadata.FixedMetadataValue;
+import org.bukkit.event.inventory.InventoryType.SlotType;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.metadata.FixedMetadataValue;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.projectiles.ProjectileSource;
 
 public final class GameListener implements Listener {
-    private static final int NAUSEA_TICKS = 10 * 20;
-    private static final int BLINDNESS_TICKS = 5 * 20;
+   private static final int NAUSEA_TICKS = 200;
+   private static final int BLINDNESS_TICKS = 100;
+   private static final NamespacedKey ROUND_DROP_KEY = new NamespacedKey("lavarising", "round-drop");
+   private final LavaRisingPlugin plugin;
+   private final Map<UUID, Integer> highBuildAttempts = new HashMap<>();
 
-    private final LavaRisingPlugin plugin;
-    private final java.util.Map<UUID, Integer> highBuildAttempts = new java.util.HashMap<>();
+   public GameListener(LavaRisingPlugin plugin) {
+      this.plugin = plugin;
+   }
 
-    public GameListener(LavaRisingPlugin plugin) {
-        this.plugin = plugin;
-    }
+   @EventHandler
+   public void onJoin(PlayerJoinEvent event) {
+      Player player = event.getPlayer();
+      this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> {
+         if (player.isOnline()) {
+            this.plugin.game().handleJoin(player);
+         }
+      }, 1L);
+   }
 
-    @EventHandler
-    public void onJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        // Clear inventory and ender chest on join
-        player.getInventory().clear();
-        player.getEnderChest().clear();
-        player.updateInventory();
-        // Delay so the player is fully loaded in before we assign them (dead/spectator),
-        // otherwise the gamemode set may not stick and /lava revive can't find them.
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            if (player.isOnline()) {
-                plugin.game().handleJoin(player);
-            }
-        }, 20L);
-    }
+   @EventHandler
+   public void onQuit(PlayerQuitEvent event) {
+      Player player = event.getPlayer();
+      if (this.plugin.game().isActivePlayer(player)) {
+         this.plugin.game().handleDeath(player);
+      }
+   }
 
-    @EventHandler
-    public void onQuit(PlayerQuitEvent event) {
-        Player player = event.getPlayer();
-        if (plugin.game().isActivePlayer(player)) {
-            plugin.game().handleDeath(player);
-        }
-    }
+   @EventHandler
+   public void onDeath(PlayerDeathEvent event) {
+      Player deadPlayer = event.getEntity();
+      Player killer = deadPlayer.getKiller();
+      boolean inRoundDeath = this.plugin.game().isActivePlayer(deadPlayer);
+      GameManager.KillCredit killCredit = this.plugin.game().resolveDeathCredit(deadPlayer, killer);
+      if (this.plugin.game().isRoundActive()) {
+         this.markRoundDrops(event);
+      }
 
-    @EventHandler
-    public void onDeath(PlayerDeathEvent event) {
-        Player deadPlayer = event.getEntity();
-        Player killer = deadPlayer.getKiller();
-        boolean inRoundDeath = plugin.game().isActivePlayer(deadPlayer);
-        GameManager.KillCredit killCredit = plugin.game().resolveDeathCredit(deadPlayer, killer);
-        plugin.logGame("PlayerDeathEvent: player=" + deadPlayer.getName()
-                + ", killer=" + (killer != null ? killer.getName() : "none")
-                + ", creditedKiller=" + (killCredit != null ? killCredit.killerName() : "none")
-                + ", creditType=" + (killCredit != null ? killCredit.type() : "none"));
-        if (killCredit != null) {
-            String deathMessage = plugin.game().deathMessage(deadPlayer, killCredit);
-            if (deathMessage != null) {
-                event.setDeathMessage(deathMessage);
-            }
-            plugin.logGame("  - Handling kill for: " + killCredit.killerName());
-            plugin.game().handleKill(killCredit);
-        }
-        if (inRoundDeath) {
-            plugin.leaderboard().recordPlayerDeath(deadPlayer.getUniqueId(), deadPlayer.getName());
-            plugin.leaderboard().saveStats();
-            plugin.logGame("  - Death stat saved for: " + deadPlayer.getName());
-        }
-        plugin.logGame("  - Handling death for: " + deadPlayer.getName());
-        plugin.game().handleDeath(deadPlayer);
-        plugin.logGame("PlayerDeathEvent complete");
-    }
+      this.plugin
+         .logGame(
+            "PlayerDeathEvent: player="
+               + deadPlayer.getName()
+               + ", killer="
+               + (killer != null ? killer.getName() : "none")
+               + ", creditedKiller="
+               + (killCredit != null ? killCredit.killerName() : "none")
+               + ", creditType="
+               + (killCredit != null ? killCredit.type() : "none")
+         );
+      if (killCredit != null) {
+         String deathMessage = this.plugin.game().deathMessage(deadPlayer, killCredit);
+         if (deathMessage != null) {
+            event.setDeathMessage(deathMessage);
+         }
 
-    @EventHandler
-    public void onInventoryClick(InventoryClickEvent event) {
-        Inventory top = event.getView().getTopInventory();
-        if (!(top.getHolder() instanceof GamemodeVote vote)) {
-            return;
-        }
-        event.setCancelled(true);
-        if (event.getClickedInventory() == top && event.getWhoClicked() instanceof Player player) {
+         this.plugin.logGame("  - Handling kill for: " + killCredit.killerName());
+         this.plugin.game().handleKill(killCredit);
+      }
+
+      if (inRoundDeath) {
+         event.setKeepInventory(false);
+         event.setKeepLevel(true);
+         this.plugin.leaderboard().recordPlayerDeath(deadPlayer.getUniqueId(), deadPlayer.getName());
+         this.plugin.leaderboard().saveStats();
+         this.plugin.leaderboard().updateDisplay();
+         this.plugin.logGame("  - Death stat saved for: " + deadPlayer.getName());
+      }
+
+      this.plugin.logGame("  - Handling death for: " + deadPlayer.getName());
+      this.plugin.game().handleDeath(deadPlayer);
+      this.plugin.logGame("PlayerDeathEvent complete");
+   }
+
+   @EventHandler(
+      ignoreCancelled = true
+   )
+   public void onPlayerDropItem(PlayerDropItemEvent event) {
+      if (this.plugin.game().isRoundActive()) {
+         this.markRoundDrop(event.getItemDrop().getItemStack());
+      }
+   }
+
+   private void markRoundDrops(PlayerDeathEvent event) {
+      for (ItemStack drop : event.getDrops()) {
+         this.markRoundDrop(drop);
+      }
+   }
+
+   private void markRoundDrop(ItemStack drop) {
+      if (drop != null && !drop.getType().isAir()) {
+         ItemMeta meta = drop.getItemMeta();
+         if (meta != null) {
+            meta.getPersistentDataContainer().set(ROUND_DROP_KEY, PersistentDataType.BYTE, (byte)1);
+            drop.setItemMeta(meta);
+         }
+      }
+   }
+
+   @EventHandler
+   public void onInventoryClick(InventoryClickEvent event) {
+      Inventory top = event.getView().getTopInventory();
+      if (top.getHolder() instanceof GamemodeVote vote) {
+         event.setCancelled(true);
+         HumanEntity humanEntity;
+         if (event.getClickedInventory() == top && (humanEntity = event.getWhoClicked()) instanceof Player) {
+            Player player = (Player)humanEntity;
             vote.handleClick(player, event.getSlot());
-        }
-    }
+         }
+      }
+   }
 
-    @EventHandler
-    public void onJuggernautHelmet(InventoryClickEvent event) {
-        if (!(event.getWhoClicked() instanceof Player player) || !plugin.game().isJuggernaut(player)) {
-            return;
-        }
-        // The Juggernaut's wither-skull helmet can't be taken off.
-        if (event.getSlotType() == InventoryType.SlotType.ARMOR
-                && event.getCurrentItem() != null
-                && event.getCurrentItem().getType() == Material.WITHER_SKELETON_SKULL) {
+   @EventHandler
+   public void onJuggernautHelmet(InventoryClickEvent event) {
+      if (event.getWhoClicked() instanceof Player player && this.plugin.game().isJuggernaut(player)) {
+         if (event.getSlotType() == SlotType.ARMOR && event.getCurrentItem() != null && event.getCurrentItem().getType() == Material.WITHER_SKELETON_SKULL) {
             event.setCancelled(true);
-        }
-    }
+         }
+      }
+   }
 
-    @EventHandler
-    public void onInventoryClose(InventoryCloseEvent event) {
-        if (!(event.getInventory().getHolder() instanceof GamemodeVote vote)) {
-            return;
-        }
-        if (!(event.getPlayer() instanceof Player player)) {
-            return;
-        }
-        // Keep players locked in the menu until they have actually voted for a gamemode.
-        if (vote.isClosing() || vote != plugin.game().currentVote() || vote.hasVoted(player)) {
-            return;
-        }
-        player.sendMessage(ChatColor.RED + "You must vote for a gamemode before closing!");
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (!vote.isClosing() && vote == plugin.game().currentVote() && !vote.hasVoted(player)
-                    && player.isOnline() && player.getGameMode() != GameMode.SPECTATOR) {
-                vote.open(player);
+   @EventHandler
+   public void onInventoryClose(InventoryCloseEvent event) {
+      if (event.getInventory().getHolder() instanceof GamemodeVote vote) {
+         if (event.getPlayer() instanceof Player player) {
+            if (!vote.isClosing() && vote == this.plugin.game().currentVote() && !vote.hasVoted(player)) {
+               player.sendMessage(ChatColor.RED + "You must vote for a gamemode before closing!");
+               Bukkit.getScheduler()
+                  .runTask(
+                     this.plugin,
+                     () -> {
+                        if (!vote.isClosing()
+                           && vote == this.plugin.game().currentVote()
+                           && !vote.hasVoted(player)
+                           && player.isOnline()
+                           && player.getGameMode() != GameMode.SPECTATOR) {
+                           vote.open(player);
+                        }
+                     }
+                  );
             }
-        });
-    }
+         }
+      }
+   }
 
-    @EventHandler
-    public void onRespawn(PlayerRespawnEvent event) {
-        Location spectator = plugin.game().spectatorRespawnLocation();
-        if (spectator != null && plugin.game().isEliminated(event.getPlayer())) {
-            event.setRespawnLocation(spectator);
-        }
-        Player player = event.getPlayer();
-        plugin.getServer().getScheduler().runTask(plugin, () -> plugin.game().handleRespawn(player));
-    }
+   @EventHandler
+   public void onRespawn(PlayerRespawnEvent event) {
+      Player player = event.getPlayer();
+      Location lobby;
+      if (this.plugin.game().isEliminated(player) && this.plugin.game().isRoundActive() && (lobby = this.plugin.game().lobbyLocation()) != null) {
+         event.setRespawnLocation(lobby);
+      }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
-    public void onDamageByEntity(EntityDamageByEntityEvent event) {
-        Player attacker = attackingPlayer(event.getDamager());
-        if (attacker == null) {
-            return;
-        }
+      this.plugin.getServer().getScheduler().runTask(this.plugin, () -> this.plugin.game().handleRespawn(player));
+   }
 
-        GameManager game = plugin.game();
-        Entity target = event.getEntity();
-        if (!game.isCombatLive()) {
+   @EventHandler(
+      priority = EventPriority.HIGHEST,
+      ignoreCancelled = false
+   )
+   public void onDamageByEntity(EntityDamageByEntityEvent event) {
+      Player attacker = this.attackingPlayer(event.getDamager());
+      if (attacker != null) {
+         GameManager game = this.plugin.game();
+         Entity target = event.getEntity();
+         if (game.isCombatLive()) {
+            if (target instanceof Player targetPlayer) {
+               if (!game.isPvpEnabled() || !game.canFight(attacker) || !game.canFight(targetPlayer)) {
+                  event.setCancelled(true);
+               } else if (game.isFriendlyFire(attacker, targetPlayer)) {
+                  event.setCancelled(true);
+               } else {
+                  game.ensureRoundPvpState();
+                  game.recordKillClaim(attacker, targetPlayer);
+                  event.setCancelled(false);
+               }
+            } else {
+               if (target instanceof LivingEntity && attacker.getGameMode() != GameMode.SPECTATOR) {
+                  event.setCancelled(false);
+               }
+            }
+         } else {
             if (target instanceof Player || attacker.getGameMode() != GameMode.CREATIVE) {
-                event.setCancelled(true);
+               event.setCancelled(true);
             }
-            return;
-        }
+         }
+      }
+   }
 
-        if (target instanceof Player targetPlayer) {
-            if (!game.isPvpEnabled() || !game.canFight(attacker) || !game.canFight(targetPlayer)) {
-                event.setCancelled(true);
-                return;
+   @EventHandler
+   public void onShootBow(EntityShootBowEvent event) {
+      ItemStack bow = event.getBow();
+      if (bow != null && bow.hasItemMeta()) {
+         ItemMeta meta = bow.getItemMeta();
+         if (meta != null && meta.hasDisplayName() && ChatColor.stripColor(meta.getDisplayName()).equalsIgnoreCase("TNT Bow")) {
+            event.getProjectile().setMetadata("lr_tntbow", new FixedMetadataValue(this.plugin, true));
+         }
+      }
+   }
+
+   @EventHandler
+   public void onProjectileHit(ProjectileHitEvent event) {
+      if (event.getEntity().hasMetadata("lr_tntbow")) {
+         Location location = event.getEntity().getLocation();
+         World world = location.getWorld();
+         event.getEntity().remove();
+         if (world != null) {
+            for (int i = 0; i < 3; i++) {
+               world.spawn(location.clone().add((i - 1) * 0.6, 0.5, 0.0), TNTPrimed.class);
             }
-            // Team modes: teammates (hunters, or red/blue) can't hurt each other.
-            if (game.isFriendlyFire(attacker, targetPlayer)) {
-                event.setCancelled(true);
-                return;
+         }
+      }
+   }
+
+   @EventHandler
+   public void onCraft(CraftItemEvent event) {
+      if (this.plugin.game().isWaiting() || this.plugin.game().state() == GameState.CELEBRATION) {
+         event.setCancelled(true);
+      }
+   }
+
+   @EventHandler
+   public void onPrepareCraft(PrepareItemCraftEvent event) {
+      if (this.plugin.game().isWaiting() || this.plugin.game().state() == GameState.CELEBRATION) {
+         event.getInventory().setResult(null);
+      }
+   }
+
+   @EventHandler(
+      ignoreCancelled = true
+   )
+   public void onBlockPlace(BlockPlaceEvent event) {
+      this.enforceBuildLimit(event);
+   }
+
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void onBlockBreak(BlockBreakEvent event) {
+      this.repairAfterBlockEvent(event.getBlock(), "block break by " + event.getPlayer().getName());
+   }
+
+   @EventHandler(
+      ignoreCancelled = true
+   )
+   public void onSilkTouchHands(BlockBreakEvent event) {
+      GameManager game = this.plugin.game();
+      if (game.isLavaRising() && this.plugin.gamemodes().settings(game.activeMode()).silkTouchHands()) {
+         Player player = event.getPlayer();
+         Block block = event.getBlock();
+         if (game.isActivePlayer(player) && !game.isCoveredByActiveLava(block)) {
+            Material type = block.getType();
+            if (type.isBlock() && type.isItem()) {
+               event.setDropItems(false);
+
+               for (ItemStack extra : player.getInventory().addItem(new ItemStack[]{new ItemStack(type)}).values()) {
+                  player.getWorld().dropItemNaturally(block.getLocation(), extra);
+               }
             }
+         }
+      }
+   }
 
-            game.ensureRoundPvpState();
-            game.recordKillClaim(attacker, targetPlayer);
-            event.setCancelled(false);
-            return;
-        }
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void onBlockPlaceRepair(BlockPlaceEvent event) {
+      this.repairAfterBlockEvent(event.getBlockPlaced(), "block place by " + event.getPlayer().getName());
+   }
 
-        // PvE: mobs/animals can be hit by anyone genuinely playing once the round is live.
-        if (target instanceof LivingEntity && attacker.getGameMode() != GameMode.SPECTATOR) {
-            event.setCancelled(false);
-        }
-    }
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void onBlockExplode(BlockExplodeEvent event) {
+      this.repairExplosion(event.blockList());
+   }
 
-    @EventHandler
-    public void onShootBow(EntityShootBowEvent event) {
-        ItemStack bow = event.getBow();
-        if (bow == null || !bow.hasItemMeta()) {
-            return;
-        }
-        ItemMeta meta = bow.getItemMeta();
-        if (meta != null && meta.hasDisplayName()
-                && ChatColor.stripColor(meta.getDisplayName()).equalsIgnoreCase("TNT Bow")) {
-            event.getProjectile().setMetadata("lr_tntbow", new FixedMetadataValue(plugin, true));
-        }
-    }
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void onEntityExplode(EntityExplodeEvent event) {
+      this.repairExplosion(event.blockList());
+   }
 
-    @EventHandler
-    public void onProjectileHit(ProjectileHitEvent event) {
-        if (!event.getEntity().hasMetadata("lr_tntbow")) {
-            return;
-        }
-        Location location = event.getEntity().getLocation();
-        World world = location.getWorld();
-        event.getEntity().remove();
-        if (world == null) {
-            return;
-        }
-        // Wherever the TNT-bow arrow lands, summon 3 primed TNT for the chaos.
-        for (int i = 0; i < 3; i++) {
-            world.spawn(location.clone().add((i - 1) * 0.6D, 0.5D, 0.0D), TNTPrimed.class);
-        }
-    }
+   @EventHandler(
+      priority = EventPriority.MONITOR
+   )
+   public void onChunkLoad(ChunkLoadEvent event) {
+      Chunk chunk = event.getChunk();
+      this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+         int repaired = this.plugin.game().repairCoveredLavaInChunk(chunk);
+         if (repaired > 0) {
+            this.plugin.logGame("Lava integrity repaired loaded chunk: " + chunk.getX() + "," + chunk.getZ() + ", blocks=" + repaired + ".");
+         }
+      });
+   }
 
-    @EventHandler
-    public void onCraft(CraftItemEvent event) {
-        if (plugin.game().isWaiting() || plugin.game().state() == GameState.CELEBRATION) {
-            event.setCancelled(true);
-        }
-    }
-
-    @EventHandler
-    public void onPrepareCraft(PrepareItemCraftEvent event) {
-        if (plugin.game().isWaiting() || plugin.game().state() == GameState.CELEBRATION) {
-            event.getInventory().setResult(null);
-        }
-    }
-
-    @EventHandler(ignoreCancelled = true)
-    public void onBlockPlace(BlockPlaceEvent event) {
-        enforceBuildLimit(event);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockBreak(BlockBreakEvent event) {
-        repairAfterBlockEvent(event.getBlock(), "block break by " + event.getPlayer().getName());
-    }
-
-    @EventHandler(ignoreCancelled = true)
-    public void onSilkTouchHands(BlockBreakEvent event) {
-        GameManager game = plugin.game();
-        // When a gamemode enables silkTouchHands, breaking a block by hand drops the block
-        // itself (silk-touch style) so players always collect exactly what they mine.
-        if (!game.isLavaRising() || !plugin.gamemodes().settings(game.activeMode()).silkTouchHands()) {
-            return;
-        }
-        Player player = event.getPlayer();
-        Block block = event.getBlock();
-        if (!game.isActivePlayer(player) || game.isCoveredByActiveLava(block)) {
-            return;
-        }
-        Material type = block.getType();
-        if (!type.isBlock() || !type.isItem()) {
-            return;
-        }
-        event.setDropItems(false);
-        for (ItemStack extra : player.getInventory().addItem(new ItemStack(type)).values()) {
-            player.getWorld().dropItemNaturally(block.getLocation(), extra);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockPlaceRepair(BlockPlaceEvent event) {
-        repairAfterBlockEvent(event.getBlockPlaced(), "block place by " + event.getPlayer().getName());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockExplode(BlockExplodeEvent event) {
-        repairExplosion(event.blockList());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onEntityExplode(EntityExplodeEvent event) {
-        repairExplosion(event.blockList());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onChunkLoad(ChunkLoadEvent event) {
-        Chunk chunk = event.getChunk();
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            int repaired = plugin.game().repairCoveredLavaInChunk(chunk);
-            if (repaired > 0) {
-                plugin.logGame("Lava integrity repaired loaded chunk: "
-                        + chunk.getX() + "," + chunk.getZ()
-                        + ", blocks=" + repaired + ".");
-            }
-        });
-    }
-
-    private void enforceBuildLimit(BlockPlaceEvent event) {
-        LavaConfig.BuildLimits limits = plugin.settings().buildLimits();
-        GameManager game = plugin.game();
-        if (!limits.enabled() || !game.isLavaRising() || game.currentY() >= limits.unlockWhenLavaY()) {
-            highBuildAttempts.clear();
-            return;
-        }
-
-        Player player = event.getPlayer();
-        int blockY = event.getBlockPlaced().getY();
-        if (blockY > limits.warningY()) {
+   private void enforceBuildLimit(BlockPlaceEvent event) {
+      LavaConfig.BuildLimits limits = this.plugin.settings().buildLimits();
+      GameManager game = this.plugin.game();
+      if (limits.enabled() && game.isLavaRising() && game.currentY() < limits.unlockWhenLavaY()) {
+         Player player = event.getPlayer();
+         int blockY = event.getBlockPlaced().getY();
+         if (blockY > limits.warningY()) {
             UUID uuid = player.getUniqueId();
-            int attempts = highBuildAttempts.getOrDefault(uuid, 0) + 1;
-            highBuildAttempts.put(uuid, attempts);
-            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, NAUSEA_TICKS, 0, false, true, true), true);
+            int attempts = this.highBuildAttempts.getOrDefault(uuid, 0) + 1;
+            this.highBuildAttempts.put(uuid, attempts);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 200, 0, false, true, true), true);
             if (attempts >= 2) {
-                player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, BLINDNESS_TICKS, 0, false, true,
-                        true), true);
+               player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 100, 0, false, true, true), true);
             }
-        }
+         }
 
-        if (blockY > limits.lockY()) {
+         if (blockY > limits.lockY()) {
             event.setCancelled(true);
-            player.sendActionBar(ChatColor.RED + "Build limit is Y=" + limits.lockY()
-                    + " until lava reaches Y=" + limits.unlockWhenLavaY() + ".");
-        }
-    }
+            player.sendActionBar(ChatColor.RED + "Build limit is Y=" + limits.lockY() + " until lava reaches Y=" + limits.unlockWhenLavaY() + ".");
+         }
+      } else {
+         this.highBuildAttempts.clear();
+      }
+   }
 
-    private void repairAfterBlockEvent(Block block, String reason) {
-        if (!plugin.game().isCoveredByActiveLava(block)) {
-            return;
-        }
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            if (plugin.game().forceLavaAtCoveredBlock(block)) {
-                plugin.logGame("Lava integrity repaired after " + reason + ": "
-                        + block.getWorld().getName() + " "
-                        + block.getX() + "," + block.getY() + "," + block.getZ() + ".");
-            }
-        });
-    }
+   private void repairAfterBlockEvent(Block block, String reason) {
+      if (this.plugin.game().isCoveredByActiveLava(block)) {
+         this.plugin
+            .getServer()
+            .getScheduler()
+            .runTask(
+               this.plugin,
+               () -> {
+                  if (this.plugin.game().forceLavaAtCoveredBlock(block)) {
+                     this.plugin
+                        .logGame(
+                           "Lava integrity repaired after "
+                              + reason
+                              + ": "
+                              + block.getWorld().getName()
+                              + " "
+                              + block.getX()
+                              + ","
+                              + block.getY()
+                              + ","
+                              + block.getZ()
+                              + "."
+                        );
+                  }
+               }
+            );
+      }
+   }
 
-    private void repairExplosion(List<Block> blocks) {
-        Set<Chunk> chunks = new HashSet<>();
-        for (Block block : blocks) {
-            if (plugin.game().isCoveredByActiveLava(block)) {
-                chunks.add(block.getChunk());
-            }
-        }
-        if (chunks.isEmpty()) {
-            return;
-        }
+   private void repairExplosion(List<Block> blocks) {
+      HashSet<Chunk> chunks = new HashSet<>();
 
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
+      for (Block block : blocks) {
+         if (this.plugin.game().isCoveredByActiveLava(block)) {
+            chunks.add(block.getChunk());
+         }
+      }
+
+      if (!chunks.isEmpty()) {
+         this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
             int repaired = 0;
-            for (Chunk chunk : chunks) {
-                repaired += plugin.game().repairCoveredLavaInChunk(chunk);
-            }
-            if (repaired > 0) {
-                plugin.logGame("Lava integrity repaired explosion: chunks=" + chunks.size()
-                        + ", blocks=" + repaired + ".");
-            }
-        });
-    }
 
-    private Player attackingPlayer(Entity damager) {
-        if (damager instanceof Player player) {
-            return player;
-        }
-        if (damager instanceof Projectile projectile) {
-            ProjectileSource shooter = projectile.getShooter();
-            if (shooter instanceof Player player) {
-                return player;
+            for (Chunk chunk : chunks) {
+               repaired += this.plugin.game().repairCoveredLavaInChunk(chunk);
             }
-        }
-        return null;
-    }
+
+            if (repaired > 0) {
+               this.plugin.logGame("Lava integrity repaired explosion: chunks=" + chunks.size() + ", blocks=" + repaired + ".");
+            }
+         });
+      }
+   }
+
+   private Player attackingPlayer(Entity damager) {
+      if (damager instanceof Player player) {
+         return player;
+      } else {
+         Projectile projectile;
+         ProjectileSource shooter;
+         if (damager instanceof Projectile && (shooter = (projectile = (Projectile)damager).getShooter()) instanceof Player) {
+            Player player = (Player)shooter;
+            return player;
+         } else {
+            return null;
+         }
+      }
+   }
 }

@@ -1,16 +1,18 @@
 name: LavaRising
-version: 2.8.0
+version: 2.9.0
 main: com.lavarising.v2.LavaRisingPlugin
 api-version: '26.1.2'
-description: Rebuilt lava rising minigame with lobby, fresh arenas, deathmatch, revive, and optimized lava tasks
+description: Rebuilt lava rising minigame with lobby auto-start, force-start admin command, fresh arenas, deathmatch, revive, and optimized lava tasks
 depend:
   - DecentHolograms
   - FancyNpcs
+softdepend:
+  - voicechat
 
 commands:
   lava:
-    description: LavaRising 2.8.0 command
-    usage: /lava <start|stop|status|bypass|revive|setlobby|setcelebration|hideNPC|set|reload>
+    description: LavaRising 2.9.0 command
+    usage: /lava <start|stop|event|gui|speedup|status|bypass|revive|setlobby|setcelebration|hideNPC|set|get|reload>
     aliases:
       - lavarising
   start:
@@ -18,6 +20,12 @@ commands:
     usage: /start [gamemode]
     aliases:
       - s
+      - lavastart
+  admin:
+    description: Admin controls for LavaRising
+    usage: /admin <help|start|stop|reset|status|bypass|revive|setlobby|setcelebration|hideNPC|setleaderboard|leaderboard|set|get|reload>
+    aliases:
+      - lavaadmin
 
 permissions:
   lavarising.start:
