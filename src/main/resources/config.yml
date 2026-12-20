@@ -1,4 +1,4 @@
-configVersion: 18
+configVersion: 19
 
 logging:
   console: true
@@ -45,8 +45,13 @@ round:
   arenaDiameter: 100
   minSpawnY: 60
   startLavaY: -64
-  maxLavaY: 319
-  deathmatchStartY: 314
+  maxLavaY: 204
+  # No building above this Y during rounds; the lava tops out above it.
+  buildCapY: 200
+  # Seconds before the lava starts rising (gamemode files can override with gracePeriodSeconds).
+  gracePeriodSeconds: 300
+  # Sudden death starts when the lava reaches this Y (see suddenDeath).
+  deathmatchStartY: 200
   pvpEnableY: 60
   # Seconds after a player hit where an environmental/self death still credits the hitter.
   # Set to 0 to disable claimed kills; direct PvP kills still count.
@@ -71,7 +76,7 @@ round:
     y0: "{white}{bold}Y=0 {gray}Lava is rising out of the caves.{rate}"
     y60: "{green}{bold}Y=60 {green}Lava reached the surface - PVP is now ON!{rate}"
     y100: "{red}{bold}Y=100 {gray}Lava is climbing into the sky.{rate}"
-    deathmatch: "{dark_red}{bold}DEATHMATCH {red}The border is closing in!"
+    deathmatch: "{dark_red}{bold}SUDDEN DEATH {red}The border closes in!"
   sounds: true
   # Legacy setting retained for compatibility. Death drops remain available during
   # the round and are cleared when it ends, along with dropped items in the lobby.
@@ -81,11 +86,11 @@ round:
   # Seconds per lava block for each phase. Change in-game with /lava set round.phase.<1-5> <seconds>.
   # 1: start->Y0, 2: Y0->Y60, 3: Y60->Y100, 4: Y100->deathmatch, 5: deathmatch->top.
   phase:
-    '1': 6.0
-    '2': 3.0
+    '1': 1.0
+    '2': 1.0
     '3': 1.0
-    '4': 0.5
-    '5': 10.0
+    '4': 1.0
+    '5': 1.0
 
 deathmatch:
   borderRadius: 1
@@ -170,3 +175,19 @@ speedVote:
   speedMultiplier: 0.5
   cooldownSeconds: 180
   maxSpeedups: 3
+
+# The border shrinks as the lava reaches each lavaY (diameter in blocks, over shrinkSeconds).
+border:
+  phases:
+  - {lavaY: 64, diameter: 85, shrinkSeconds: 30}
+  - {lavaY: 100, diameter: 65, shrinkSeconds: 30}
+  - {lavaY: 150, diameter: 45, shrinkSeconds: 30}
+
+# At round.deathmatchStartY: PVP on, the border closes to borderDiameter, and the lava holds for `seconds`.
+# Then it rises to round.maxLavaY and the lowest health burns first. Survivors stalemateSeconds after
+# the lava tops out mean a draw.
+suddenDeath:
+  seconds: 300
+  borderDiameter: 20
+  borderShrinkSeconds: 30
+  stalemateSeconds: 60

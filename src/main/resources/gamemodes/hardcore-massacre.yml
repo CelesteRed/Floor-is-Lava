@@ -3,6 +3,8 @@ enabled: true
 displayName: "Hardcore Massacre"
 color: DARK_RED
 icon: DIAMOND_SWORD
+# Seconds before the lava starts rising (no lava, PVP off).
+gracePeriodSeconds: 300
 description:
   - "No building blocks are given."
   - "Survive on what you can find!"

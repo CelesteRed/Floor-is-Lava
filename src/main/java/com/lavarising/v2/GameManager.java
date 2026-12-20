@@ -120,6 +120,13 @@ public final class GameManager {
    private Double lavaSpeedBypassSeconds;
    private Double savedBorderSize;
    private double lavaSpeedMultiplier = 1.0;
+   /** Round flow: grace period (no lava), constant rise, border phases, sudden death hold at round.deathmatchStartY. */
+   private boolean inGrace;
+   private int graceSecondsLeft;
+   private boolean suddenDeathHold;
+   private int suddenDeathSecondsLeft;
+   private int borderPhaseApplied = -1;
+   private boolean stalemateScheduled;
    private final LavaSpeedVote speedVote = new LavaSpeedVote();
    private Location savedBorderCenter;
    private Difficulty savedDifficulty;
@@ -1564,7 +1571,7 @@ public final class GameManager {
          this.startActionBarLoop();
          this.scheduleIntegrityLoop();
          this.startLuckyLoop();
-         this.scheduleNextLavaRise();
+         this.startGracePeriod();
          this.scheduleSpeedVote(this.plugin.getConfig().getInt("speedVote.afterSeconds", 180));
          this.plugin
             .logGame(
@@ -1582,7 +1589,7 @@ public final class GameManager {
    }
 
    private void scheduleNextLavaRise() {
-      if (this.isLavaRising() && this.currentY < this.plugin.settings().round().maxLavaY()) {
+      if (this.isLavaRising() && !this.inGrace && !this.suddenDeathHold && this.currentY < this.plugin.settings().round().maxLavaY()) {
          LavaPhase phase = this.phaseForNextLayer();
          double seconds = this.lavaSpeedBypassSeconds == null ? this.plugin.settings().lavaSpeed(phase) * this.lavaSpeedMultiplier : this.lavaSpeedBypassSeconds;
          long delay = Math.max(1L, Math.round(seconds * 20.0));
@@ -1593,6 +1600,7 @@ public final class GameManager {
                   this.startDeathmatch();
                }
 
+               this.applyBorderPhase();
                this.maybeRemoveTeamChaosWall();
                this.handleSurfaceDifficulty();
                this.announcePhaseChange();
@@ -1792,19 +1800,182 @@ public final class GameManager {
       }
    }
 
+   /**
+    * Sudden death at round.deathmatchStartY: PVP forced on, the border closes to suddenDeath.borderDiameter, and the
+    * lava holds for suddenDeath.seconds. Then it rises to round.maxLavaY (above round.buildCapY), so whoever is left
+    * burns; the lowest health goes first. suddenDeath.stalemateSeconds after the top is reached, any survivors draw.
+    */
    private void startDeathmatch() {
       if (this.state == GameState.RUNNING) {
          this.state = GameState.DEATHMATCH;
+         FileConfiguration config = this.plugin.getConfig();
+         int seconds = Math.max(0, config.getInt("suddenDeath.seconds", 300));
+         double diameter = Math.max(1.0, config.getDouble("suddenDeath.borderDiameter", 20.0));
+         long shrink = Math.max(1L, config.getLong("suddenDeath.borderShrinkSeconds", 30L));
          World world = this.arenaService.mainWorld();
          if (world != null && this.arenaCenter != null) {
-            this.setRoundPvp(world, true, "deathmatch");
+            this.setRoundPvp(world, true, "sudden death");
             WorldBorder border = world.getWorldBorder();
             border.setDamageAmount(this.plugin.settings().deathmatch().borderDamage() ? 0.2 : 0.0);
             border.setCenter(this.arenaCenter.x() + 0.5, this.arenaCenter.z() + 0.5);
-            border.setSize(this.plugin.settings().deathmatch().borderDiameter(), TimeUnit.SECONDS, this.plugin.settings().deathmatch().borderShrinkSeconds());
+            border.setSize(diameter, TimeUnit.SECONDS, shrink);
          }
 
-         this.plugin.logGame("Deathmatch started at lavaY=" + this.currentY + "; lava continues rising.");
+         this.speedVote.close();
+         this.broadcast(
+            ChatColor.DARK_RED + "" + ChatColor.BOLD + "SUDDEN DEATH! " + ChatColor.RED + "The border closes to " + (int)diameter + " blocks. "
+               + (seconds > 0 ? "In " + formatClock(seconds) + " the lava rises to the top and the lowest health burns first!" : "The lava rises to the top!")
+         );
+         if (seconds > 0) {
+            this.suddenDeathHold = true;
+            this.suddenDeathSecondsLeft = seconds;
+            BukkitTask task = new BukkitRunnable() {
+               public void run() {
+                  GameManager game = GameManager.this;
+                  if (!game.suddenDeathHold || !game.isLavaRising()) {
+                     this.cancel();
+                  } else if (--game.suddenDeathSecondsLeft <= 0) {
+                     this.cancel();
+                     game.suddenDeathHold = false;
+                     game.broadcast(ChatColor.DARK_RED + "" + ChatColor.BOLD + "TIME'S UP! " + ChatColor.RED + "The lava is rising to the top!");
+                     game.playSound(Sound.ENTITY_WITHER_SPAWN, 1.0F, 0.8F);
+                     game.scheduleNextLavaRise();
+                  } else if (game.suddenDeathSecondsLeft == 60 || game.suddenDeathSecondsLeft == 30 || game.suddenDeathSecondsLeft <= 10) {
+                     game.broadcast(ChatColor.RED + "The lava rises to the top in " + ChatColor.WHITE + formatClock(game.suddenDeathSecondsLeft) + ChatColor.RED + "!");
+                  }
+               }
+            }.runTaskTimer(this.plugin, 20L, 20L);
+            this.tasks.add(task);
+         }
+
+         this.plugin.logGame("Sudden death started at lavaY=" + this.currentY + ": border=" + diameter + ", hold=" + seconds + "s.");
+      }
+   }
+
+   private int gracePeriodSeconds() {
+      int global = this.plugin.getConfig().getInt("round.gracePeriodSeconds", 300);
+      return Math.max(0, this.plugin.gamemodes().settings(this.activeMode).config().getInt("gracePeriodSeconds", global));
+   }
+
+   /** The lava waits gracePeriodSeconds (per gamemode) before it starts rising; PVP stays off until pvpEnableY as usual. */
+   private void startGracePeriod() {
+      int seconds = this.gracePeriodSeconds();
+      if (seconds <= 0) {
+         this.scheduleNextLavaRise();
+      } else {
+         this.inGrace = true;
+         this.graceSecondsLeft = seconds;
+         this.broadcast(
+            ChatColor.GOLD + "" + ChatColor.BOLD + "GRACE PERIOD " + ChatColor.WHITE + formatClock(seconds) + ChatColor.GRAY
+               + " - gear up! The lava starts rising when it ends."
+         );
+         BukkitTask task = new BukkitRunnable() {
+            public void run() {
+               GameManager game = GameManager.this;
+               if (!game.inGrace || !game.isLavaRising()) {
+                  this.cancel();
+               } else if (--game.graceSecondsLeft <= 0) {
+                  this.cancel();
+                  game.endGracePeriod();
+               } else if (game.graceSecondsLeft == 60 || game.graceSecondsLeft == 30 || game.graceSecondsLeft <= 10) {
+                  game.broadcast(ChatColor.GOLD + "The lava starts rising in " + ChatColor.WHITE + formatClock(game.graceSecondsLeft) + ChatColor.GOLD + "!");
+               }
+            }
+         }.runTaskTimer(this.plugin, 20L, 20L);
+         this.tasks.add(task);
+         this.plugin.logGame("Grace period started: " + seconds + "s (mode " + this.activeMode.id() + ").");
+      }
+   }
+
+   void endGracePeriod() {
+      if (this.inGrace) {
+         this.inGrace = false;
+         this.graceSecondsLeft = 0;
+         this.broadcast(ChatColor.RED + "" + ChatColor.BOLD + "THE GRACE PERIOD IS OVER! " + ChatColor.GOLD + "The lava is rising!");
+
+         for (Player player : Bukkit.getOnlinePlayers()) {
+            player.sendTitle(ChatColor.RED + "" + ChatColor.BOLD + "LAVA RISING", ChatColor.GOLD + "The grace period is over", 5, 40, 10);
+         }
+
+         this.playSound(Sound.ENTITY_BLAZE_SHOOT, 1.0F, 0.6F);
+         this.plugin.logGame("Grace period over at lavaY=" + this.currentY + ".");
+         this.scheduleNextLavaRise();
+      }
+   }
+
+   boolean isInGrace() {
+      return this.inGrace;
+   }
+
+   static String formatClock(int seconds) {
+      int s = Math.max(0, seconds);
+      return s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
+   }
+
+   /** Index of the last border phase (sorted by lavaY) whose lavaY the lava has reached, or -1. */
+   static int borderPhaseFor(int lavaY, List<int[]> phases) {
+      int found = -1;
+
+      for (int i = 0; i < phases.size(); i++) {
+         if (lavaY >= phases.get(i)[0]) {
+            found = i;
+         }
+      }
+
+      return found;
+   }
+
+   /** border.phases: [{lavaY, diameter, shrinkSeconds}], sorted by lavaY. */
+   private List<int[]> borderPhases() {
+      List<int[]> phases = new ArrayList<>();
+
+      for (Map<?, ?> raw : this.plugin.getConfig().getMapList("border.phases")) {
+         try {
+            int y = Integer.parseInt(String.valueOf(raw.get("lavaY")));
+            int diameter = (int)Math.round(Double.parseDouble(String.valueOf(raw.get("diameter"))));
+            Object shrinkRaw = raw.get("shrinkSeconds");
+            int shrink = shrinkRaw == null ? 30 : Integer.parseInt(String.valueOf(shrinkRaw));
+            phases.add(new int[]{y, Math.max(1, diameter), Math.max(1, shrink)});
+         } catch (RuntimeException var8) {
+            this.plugin.getLogger().warning("[LavaRising] Ignoring bad border.phases entry: " + raw);
+         }
+      }
+
+      phases.sort(Comparator.comparingInt(phase -> phase[0]));
+      return phases;
+   }
+
+   private void applyBorderPhase() {
+      if (this.state == GameState.RUNNING && this.arenaCenter != null) {
+         List<int[]> phases = this.borderPhases();
+         int index = borderPhaseFor(this.currentY, phases);
+         World world = this.arenaService.mainWorld();
+         if (index > this.borderPhaseApplied && world != null) {
+            this.borderPhaseApplied = index;
+            int[] phase = phases.get(index);
+            WorldBorder border = world.getWorldBorder();
+            border.setCenter(this.arenaCenter.x() + 0.5, this.arenaCenter.z() + 0.5);
+            border.setSize(phase[1], TimeUnit.SECONDS, phase[2]);
+            this.broadcast(ChatColor.YELLOW + "" + ChatColor.BOLD + "The border is closing in! " + ChatColor.GRAY + "It shrinks to " + phase[1] + " blocks.");
+            this.playSound(Sound.BLOCK_BEACON_DEACTIVATE, 1.0F, 0.8F);
+            this.plugin.logGame("Border phase " + index + " at lavaY=" + this.currentY + ": " + phase[1] + " blocks over " + phase[2] + "s.");
+         }
+      }
+   }
+
+   /** After the lava tops out, survivors get suddenDeath.stalemateSeconds; anyone still alive then means a draw. */
+   private void scheduleStalemate() {
+      if (!this.stalemateScheduled && this.isLavaRising()) {
+         this.stalemateScheduled = true;
+         int seconds = Math.max(1, this.plugin.getConfig().getInt("suddenDeath.stalemateSeconds", 60));
+         BukkitTask task = Bukkit.getScheduler().runTaskLater(this.plugin, () -> {
+            if (this.isLavaRising() && !this.soloRound) {
+               this.broadcast(ChatColor.GOLD + "" + ChatColor.BOLD + "STALEMATE! " + ChatColor.GRAY + "Nobody outlasted the lava - the round is a draw.");
+               this.plugin.logGame("Stalemate: " + this.alivePlayers().size() + " players still alive " + seconds + "s after the lava topped out.");
+               this.startCelebration(null, null);
+            }
+         }, seconds * 20L);
+         this.tasks.add(task);
       }
    }
 
@@ -1823,7 +1994,13 @@ public final class GameManager {
                } else {
                   this.this$0.ensureRoundPvpState();
                   String pvp = this.this$0.isPvpEnabled() ? ChatColor.GREEN + "ON" : ChatColor.RED + "OFF";
-                  String message = ChatColor.RED
+                  String clock = this.this$0.inGrace
+                     ? ChatColor.GOLD + "Grace " + ChatColor.WHITE + GameManager.formatClock(this.this$0.graceSecondsLeft) + ChatColor.DARK_GRAY + " | "
+                     : (this.this$0.suddenDeathHold
+                        ? ChatColor.DARK_RED + "" + ChatColor.BOLD + "SUDDEN DEATH " + ChatColor.WHITE + GameManager.formatClock(this.this$0.suddenDeathSecondsLeft) + ChatColor.DARK_GRAY + " | "
+                        : "");
+                  String message = clock
+                     + ChatColor.RED
                      + "Lava Y "
                      + ChatColor.WHITE
                      + this.this$0.currentY
@@ -2175,6 +2352,7 @@ public final class GameManager {
          }
 
          this.playSound(Sound.BLOCK_BELL_USE, 1.0F, 0.5F);
+         this.scheduleStalemate();
       }
    }
 
@@ -2205,7 +2383,7 @@ public final class GameManager {
          case Y0_TO_Y60 -> "" + ChatColor.WHITE + ChatColor.BOLD + "Y=0";
          case Y60_TO_Y100 -> "" + ChatColor.GREEN + ChatColor.BOLD + "Y=60";
          case Y100_TO_DEATHMATCH -> "" + ChatColor.RED + ChatColor.BOLD + "Y=100";
-         case DEATHMATCH_TO_TOP -> "" + ChatColor.RED + ChatColor.BOLD + "BORDER CLOSING";
+         case DEATHMATCH_TO_TOP -> "" + ChatColor.DARK_RED + ChatColor.BOLD + "SUDDEN DEATH";
          case START_TO_Y0 -> null;
       };
    }
@@ -2924,7 +3102,7 @@ public final class GameManager {
    }
 
    private void openSpeedVote() {
-      if (this.isLavaRising() && !this.speedVote.isOpen() && this.speedVote.speedups() < this.plugin.getConfig().getInt("speedVote.maxSpeedups", 3)) {
+      if (this.state == GameState.RUNNING && !this.speedVote.isOpen() && this.speedVote.speedups() < this.plugin.getConfig().getInt("speedVote.maxSpeedups", 3)) {
          this.speedVote.open();
          int needed = LavaSpeedVote.votesNeeded(Bukkit.getOnlinePlayers().size(), this.speedVotePercent());
          net.kyori.adventure.text.Component message = net.kyori.adventure.text.Component.text("Speed up the lava? ", net.kyori.adventure.text.format.NamedTextColor.GOLD)
@@ -2985,6 +3163,14 @@ public final class GameManager {
       if (this.speedVote.isOpen()) {
          double factor = Math.max(0.05, Math.min(1.0, this.plugin.getConfig().getDouble("speedVote.speedMultiplier", 0.5)));
          this.speedVote.passed();
+         if (this.inGrace) {
+            this.broadcast(ChatColor.RED + "" + ChatColor.BOLD + "The vote passed! " + ChatColor.GOLD + "The grace period ends now.");
+            this.plugin.logGame("Lava speed vote passed during grace: grace ended early.");
+            this.endGracePeriod();
+            this.scheduleSpeedVote(this.plugin.getConfig().getInt("speedVote.cooldownSeconds", 180));
+            return;
+         }
+
          this.lavaSpeedMultiplier *= factor;
          this.broadcast(ChatColor.RED + "" + ChatColor.BOLD + "The vote passed! " + ChatColor.GOLD + "The lava now rises " + Math.round(1.0 / this.lavaSpeedMultiplier * 10.0) / 10.0 + "x as fast.");
          this.playSound(Sound.ENTITY_BLAZE_SHOOT, 1.0F, 0.6F);
@@ -2994,6 +3180,12 @@ public final class GameManager {
    }
 
    private void cleanupRoundMemory() {
+      this.inGrace = false;
+      this.graceSecondsLeft = 0;
+      this.suddenDeathHold = false;
+      this.suddenDeathSecondsLeft = 0;
+      this.borderPhaseApplied = -1;
+      this.stalemateScheduled = false;
       this.lavaSpeedMultiplier = 1.0;
       this.speedVote.reset();
       this.roundParticipants.clear();

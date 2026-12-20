@@ -67,6 +67,7 @@ public final class LavaRisingPlugin extends JavaPlugin {
       this.luckyFeatures = new LuckyFeatures(this);
       this.getServer().getPluginManager().registerEvents(this.luckyFeatures, this);
       this.getServer().getPluginManager().registerEvents(new VoteGuiEditor.GuiListener(this), this);
+      this.getServer().getPluginManager().registerEvents(new RoundLimits(this), this);
       if (this.getServer().getPluginManager().getPlugin("voicechat") != null) {
          try {
             VoiceGroupCleaner.register(this);
@@ -386,15 +387,42 @@ public final class LavaRisingPlugin extends JavaPlugin {
          changed = true;
       }
 
+      if (configVersion < 19) {
+         // Round flow rework: constant 1s/block lava, grace period, Y=200 build cap, sudden death at 200, lava tops at 204.
+         for (int phase = 1; phase <= 5; phase++) {
+            this.getConfig().set("round.phase." + phase, 1.0);
+         }
+
+         this.getConfig().set("round.maxLavaY", 204);
+         this.getConfig().set("round.deathmatchStartY", 200);
+         this.getConfig().set("round.milestones.deathmatch", "{dark_red}{bold}SUDDEN DEATH {red}The border closes in!");
+         this.setIfMissing("round.buildCapY", 200);
+         this.setIfMissing("round.gracePeriodSeconds", 300);
+         this.setIfMissing("suddenDeath.seconds", 300);
+         this.setIfMissing("suddenDeath.borderDiameter", 20);
+         this.setIfMissing("suddenDeath.borderShrinkSeconds", 30);
+         this.setIfMissing("suddenDeath.stalemateSeconds", 60);
+         if (!this.getConfig().contains("border.phases")) {
+            this.getConfig().set("border.phases", java.util.List.of(
+               java.util.Map.of("lavaY", 64, "diameter", 85, "shrinkSeconds", 30),
+               java.util.Map.of("lavaY", 100, "diameter", 65, "shrinkSeconds", 30),
+               java.util.Map.of("lavaY", 150, "diameter", 45, "shrinkSeconds", 30)
+            ));
+         }
+
+         changed = true;
+      }
+
       if (changed) {
-         this.getConfig().set("configVersion", 18);
+         this.getConfig().set("configVersion", 19);
          this.saveConfig();
-         this.getLogger().info("[LavaRising] Migrated config to version 18.");
+         this.getLogger().info("[LavaRising] Migrated config to version 19.");
       }
    }
 
    private void setIfMissing(String path, Object value) {
-      if (!this.getConfig().contains(path)) {
+      // ignoreDefault: the bundled config.yml is registered as defaults, which would make every key look present.
+      if (!this.getConfig().contains(path, true)) {
          this.getConfig().set(path, value);
       }
    }

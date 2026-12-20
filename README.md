@@ -1,6 +1,18 @@
-# LavaRising 2.9.0
+# LavaRising 2.10.0
 
 A Paper lava rising minigame plugin with lobby flow, fresh arena search, gamemode voting, DecentHolograms leaderboards, FancyNpcs celebration NPCs, and configurable round pacing. Built against the Paper `26.2` API and running on Paper `26.3`.
+
+## What's New in 2.10.0
+
+A new round flow. A full round now takes about 13–15 minutes instead of climbing slowly to Y=319.
+
+- **Grace period:** the lava waits 5 minutes before it rises (`gracePeriodSeconds`, set per gamemode, default `round.gracePeriodSeconds`). PVP is off; Lucky Lava Rush loot still drops. The action bar counts down, with reminders at 1:00, 0:30 and the last 10 seconds.
+- **Constant speed:** the lava rises 1 second per block in every phase.
+- **Shrinking border:** the border stays at 100 blocks, then shrinks to 85 at lava Y=64, 65 at Y=100 and 45 at Y=150 (`border.phases`).
+- **Sudden death at Y=200:** the lava pauses, PVP is forced on, the border closes to 20 blocks and a 5-minute countdown starts (`suddenDeath`). Then the lava rises to Y=204, so the lowest health burns first and the last player alive wins. Anyone still alive 60 seconds after the lava tops out makes the round a draw.
+- **Build cap:** no blocks or buckets above `round.buildCapY` (Y=200) during a round. Totem platforms are capped at the same height.
+- **Speed vote during grace:** a vote that passes during the grace period ends it early instead of doubling the lava speed. No vote opens during sudden death.
+- **Config upgrade:** existing configs migrate to `configVersion: 19` and get the new sections written out.
 
 ## What's New in 2.9.0
 
@@ -30,7 +42,7 @@ Floodgate is optional, but if you want Bedrock low-gravity detection, Floodgate 
 
 ## Installation
 
-1. Build the plugin (see [Building](#building)) and put `LavaRising-2.9.0.jar` in your server `plugins` folder.
+1. Build the plugin (see [Building](#building)) and put `LavaRising-2.10.0.jar` in your server `plugins` folder.
 2. Put DecentHolograms and FancyNpcs in the same `plugins` folder.
 3. Start the server once so LavaRising creates its config files.
 4. Build your lobby in the generated lobby dimension.
@@ -56,7 +68,7 @@ Admins are players who are OP or have `lavarising.admin`.
 /lava speedup
 ```
 
-`/lava speedup` votes to speed up the lava once the vote has opened (3 minutes into a round).
+`/lava speedup` votes to speed up the lava once the vote has opened (3 minutes into a round). If it passes during the grace period, the grace period ends early.
 
 `/start` is a shortcut for `/lava start`. If gamemode voting is enabled, `/lava start` opens the vote menu. Admins can use `/lava start <gamemode>` to force a mode.
 
@@ -131,12 +143,20 @@ round.phase.2
 round.phase.3
 round.phase.4
 round.phase.5
+round.maxLavaY
+round.buildCapY
+round.gracePeriodSeconds
+round.deathmatchStartY
 round.milestones.y0
 round.milestones.y60
 round.milestones.y100
 round.milestones.deathmatch
 deathmatch.borderRadius
 deathmatch.borderShrinkSeconds
+suddenDeath.seconds
+suddenDeath.borderDiameter
+suddenDeath.borderShrinkSeconds
+suddenDeath.stalemateSeconds
 celebration.seconds
 celebration.lobbyCelebration
 celebration.keepCelebrationNPC
@@ -272,9 +292,12 @@ Random loot is handed out every `luckyIntervalSeconds`, one item at a time, from
 - `/lava start` opens a gamemode vote unless voting is disabled or an admin forces a mode.
 - The plugin searches for a fresh arena and shows `[ searching... ]` in the action bar.
 - Once an arena is found, it shows `[ found! ]`, teleports participants, and starts the countdown.
-- Lava rises through five configurable speed phases: `round.phase.1` through `round.phase.5`.
+- The grace period runs first (`gracePeriodSeconds` in the gamemode file, else `round.gracePeriodSeconds`): no lava and no PVP.
+- Lava rises through five configurable speed phases: `round.phase.1` through `round.phase.5` (all 1 second per block by default).
 - PVP turns on at `round.pvpEnableY`.
-- Deathmatch starts at `round.deathmatchStartY`.
+- The border shrinks at each `border.phases` entry's `lavaY`.
+- Sudden death starts at `round.deathmatchStartY` (Y=200): the lava holds for `suddenDeath.seconds` while the border closes to `suddenDeath.borderDiameter`.
+- The lava then rises to `round.maxLavaY` (Y=204), above `round.buildCapY` (Y=200), and the lowest health burns first. Survivors after `suddenDeath.stalemateSeconds` mean a draw.
 - The winner celebration runs at the configured celebration location.
 - Players return to lobby after cleanup.
 
@@ -288,7 +311,7 @@ round:
     y0: "{white}{bold}Y=0 {gray}Lava is rising out of the caves.{rate}"
     y60: "{green}{bold}Y=60 {green}Lava reached the surface - PVP is now ON!{rate}"
     y100: "{red}{bold}Y=100 {gray}Lava is climbing into the sky.{rate}"
-    deathmatch: "{dark_red}{bold}DEATHMATCH {red}The border is closing in!"
+    deathmatch: "{dark_red}{bold}SUDDEN DEATH {red}The border closes in!"
 ```
 
 Placeholders:

@@ -3,6 +3,8 @@ enabled: true
 displayName: "Classic"
 color: GRAY
 icon: DIRT
+# Seconds before the lava starts rising (no lava, PVP off).
+gracePeriodSeconds: 300
 description:
   - "The original lava rising game."
   - "Fair and square, dirt blocks."

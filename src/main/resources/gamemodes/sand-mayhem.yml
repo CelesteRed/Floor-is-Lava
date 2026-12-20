@@ -3,6 +3,8 @@ enabled: true
 displayName: "Sand Mayhem"
 color: YELLOW
 icon: SAND
+# Seconds before the lava starts rising (no lava, PVP off).
+gracePeriodSeconds: 300
 description:
   - "Spawn at a desert village and build"
   - "with sand. Watch out for torches!"

@@ -3,6 +3,8 @@ enabled: true
 displayName: "Team Chaos - TDM"
 color: GOLD
 icon: TNT
+# Seconds before the lava starts rising (no lava, PVP off).
+gracePeriodSeconds: 300
 description:
   - "Red vs Blue but with LAVA!"
   - "Watch the original on YOUTUBE!"

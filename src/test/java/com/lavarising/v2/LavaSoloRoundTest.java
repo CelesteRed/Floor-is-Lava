@@ -57,7 +57,7 @@ public final class LavaSoloRoundTest {
    public static void main(String[] args) throws Exception {
       YamlConfiguration yaml = YamlConfiguration.loadConfiguration(
          new InputStreamReader(LavaSoloRoundTest.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
-      check(yaml.getInt("configVersion") == 18, "Bundled configVersion is " + yaml.getInt("configVersion") + ", expected 18");
+      check(yaml.getInt("configVersion") == 19, "Bundled configVersion is " + yaml.getInt("configVersion") + ", expected 19");
       check(yaml.getInt("start.minPlayers") == 2, "Bundled config minPlayers is " + yaml.getInt("start.minPlayers") + ", expected 2");
       check(yaml.isBoolean("start.eventMode") && !yaml.getBoolean("start.eventMode"), "Bundled config eventMode should default to false");
       System.out.println("PASS: bundled config requires 2 players, event mode off by default");

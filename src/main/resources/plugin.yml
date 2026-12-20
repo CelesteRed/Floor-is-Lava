@@ -1,5 +1,5 @@
 name: LavaRising
-version: 2.9.0
+version: 2.10.0
 main: com.lavarising.v2.LavaRisingPlugin
 api-version: '26.1.2'
 description: Rebuilt lava rising minigame with lobby auto-start, force-start admin command, fresh arenas, deathmatch, revive, and optimized lava tasks
@@ -11,7 +11,7 @@ softdepend:
 
 commands:
   lava:
-    description: LavaRising 2.9.0 command
+    description: LavaRising 2.10.0 command
     usage: /lava <start|stop|event|gui|speedup|status|bypass|revive|setlobby|setcelebration|hideNPC|set|get|reload>
     aliases:
       - lavarising

@@ -585,7 +585,7 @@ public final class LuckyFeatures implements Listener {
       int[] column = randomColumn(border.getCenter().getX(), border.getCenter().getZ(), border.getSize(), ThreadLocalRandom.current());
       int x = column[0];
       int z = column[1];
-      int maxBlockY = world.getMaxHeight() - 1;
+      int maxBlockY = Math.min(world.getMaxHeight() - 1, this.plugin.getConfig().getInt("round.buildCapY", 200));
       int platformY = platformY(this.plugin.game().currentY(), above, world.getMinHeight(), maxBlockY);
 
       // Inside terrain (lava still underground)? Climb to the first open 2-block gap, but never past the height limit.

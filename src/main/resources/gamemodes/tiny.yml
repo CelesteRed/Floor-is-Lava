@@ -3,6 +3,8 @@ enabled: true
 displayName: "Tiny"
 color: LIGHT_PURPLE
 icon: RABBIT_FOOT
+# Seconds before the lava starts rising (no lava, PVP off).
+gracePeriodSeconds: 300
 # Lava starts at this Y in this gamemode (overrides round.startLavaY in config.yml).
 startLavaY: 32
 description:
